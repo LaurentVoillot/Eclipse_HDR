@@ -251,6 +251,10 @@ which is exactly what FusionHDR needs. The lunar circle is also written to the h
 | Prominences: halo-free overlay | **on**, N = **3** | union of prominences from N short exposures |
 | …height (*hauteur × rayon Lune*) | **0.15** | search band height above the limb. **Beyond ~0.3 it catches coronal streamers** |
 | Single-frame limb (*Limbe mono-pose*) | **off** | a region with a different rule; its boundary can show as a circle |
+
+> The settings specific to *Zones* sit in their own box, shown only in that mode; in
+> *Mertens* the settings with no effect (threshold, knee, background, calibration) are
+> greyed out. The panel scrolls, so the action buttons stay reachable on a small screen.
 | Highlight knee (*Coude hautes lumières*) | **0.85** | soft compression instead of clipping → the core keeps its modelling |
 | Cross-calibration (*Calibration croisée*) | **on** | matches gain + offset between exposures (anti-banding) |
 
@@ -267,7 +271,7 @@ exposure, only the localised excess above the azimuthal baseline is extracted, t
 - ⚠ **"Poses en entiers 8/16 bits détectées"** → redo phase 2 with `set32bits`.
 - The **lunar circles detected per exposure**: if the centres move by several pixels, the
   lunar drift is real (normal, and handled).
-- ⚠ **"Calibration croisée DÉSACTIVÉE"** → the median discrepancy exceeds ±25 %: that is
+- ⚠ **"Calibration croisée DÉSACTIVÉE"** → the median per-step gain falls outside 0.80–1.25: that is
   not a residual, your exposure times are wrong. Enter the real EXIF values.
 
 ### The "Expo (s)" column
@@ -399,7 +403,7 @@ Field notes:
 | **Steps / concentric levels** | exposures disagree (rounded EXIF, non-linear sensor, changing sky) | **Zones** mode, cross-calibration, margin 20 → 40 px |
 | **Terracing in the faint corona** | 16-bit chain | `set32bits` **before** stacking, then redo from phase 2 |
 | **Burnt-out core, no modelling** | hard clipping on output | **Knee** 0.85 → 0.70 |
-| **All-white image in Siril** | 16-bit masters saved as float > 1 | handled by SirilJ Align (division by a common factor) |
+| **All-white image in Siril** | 16-bit masters saved as float > 1 | handled by SirilJ Align (division by a format constant: 65535 for 16-bit) |
 | **Noisy corners after Corona** | equalising a field with no signal | **Max corona radius**, or tangential detail |
 | **"Marbled" look, grey background** | RHEF/FNRGF on a noise-dominated field | switch to **tangential detail** |
 | **Prominences vanish when stretching** | GHS crushes chrominance | GHS **luminance mode** + saturation ×2 in the composite |

@@ -134,9 +134,18 @@ specify), plus the sequence **`aligned_.seq`** if the option is ticked.
 Two points that matter downstream:
 
 - Headers are **preserved**, including `EXPTIME` — exactly what FusionHDR needs.
-- The output is divided by a **common factor** to fit within [0, 1], so the **relative**
-  scale between exposures is preserved — a prerequisite for a radiometrically correct HDR
-  merge.
+- The output is divided by a **constant derived from the file format** (65535 for the
+  16-bit FITS that `convert` produces, 1 for already-normalised floats) to fit within
+  [0, 1] — Siril displays any float above 1 as white. That divisor is the same from one
+  run to the next, **and therefore from one shutter speed to the next**: the
+  value ∝ exposure × radiance relationship survives phase 2, where ☾ mode is run once per
+  speed.
+
+  > Up to and including v1.0.0, the divisor was the maximum observed within the current
+  > run. Each speed therefore had its own, and the masters were no longer comparable
+  > (measured: ×29.6 apart on a two-speed test case). Downstream, the symptom was
+  > FusionHDR wrongly blaming the exposure times. If you have masters from an earlier
+  > version, redo phase 2.
 
 `aligned_.seq` is written directly rather than through `convert`, so that it references
 **only** the aligned frames even if other FITS files are present in the folder.

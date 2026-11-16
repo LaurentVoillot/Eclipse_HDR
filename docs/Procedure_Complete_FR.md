@@ -227,8 +227,10 @@ trop d'un niveau à l'autre).
    niveaux d'un même bracket).
 5. **▶ Aligner sur la Lune**.
 
-**Résultat :** `aligned_00001.fit …` — échelle relative et `EXPTIME` préservés dans les
-en-têtes, ce dont FusionHDR a besoin.
+**Résultat :** `aligned_00001.fit …` — `EXPTIME` préservé dans les en-têtes, et valeurs
+divisées par une **constante du format** (65535 pour les FITS 16 bits). Ce diviseur étant
+le même à chaque exécution, les masters restent comparables entre vitesses : c'est la
+condition pour que FusionHDR lise les bons rapports.
 
 ---
 
@@ -236,8 +238,9 @@ en-têtes, ce dont FusionHDR a besoin.
 
 **Outil : `FusionHDR_v1.2.py`**
 
-1. **Ajouter → FITS** (ou Dossier) : les masters co-alignés. Les temps de pose sont lus
-   automatiquement dans les en-têtes — vérifiez la colonne *Expo (s)*.
+1. La séquence ouverte dans Siril est chargée d'office au lancement (jusqu'à 40 images).
+   Sinon **Ajouter → FITS / Séquence / Dossier** : les masters co-alignés. Les temps de pose
+   sont lus dans les en-têtes — vérifiez la colonne *Expo (s)*.
 2. **Mode : Zones non saturées (spatial)** (défaut).
 3. **▶ Fusionner**, puis **Enregistrer + charger dans Siril**
    (`hdr_merge.fit` dans le dossier de travail de Siril, chargé en 32 bits).
@@ -251,9 +254,14 @@ en-têtes, ce dont FusionHDR a besoin.
 | Marge zone saturée | **20 px** | la saturation contamine son voisinage (bavure, halo) |
 | Fondu spatial | **20 px** | rampe sur la **distance** au masque, pas sur l'intensité |
 | Protubérances : superposition sans halo | **coché**, N = **3** | union des protubérances de N poses courtes |
-| Limbe mono-pose | **coché** | la bande du limbe vient d'une seule époque |
+| Limbe mono-pose | **décoché** | zone à règle différente, dont la frontière peut se voir comme un cercle — voir A4 |
 | Coude hautes lumières | **0,85** | compression douce au lieu de l'écrêtage → le cœur garde son modelé |
 | Calibration croisée | **coché** | recale gain + offset entre poses (anti-paliers) |
+
+> Les réglages propres au mode *Zones* sont regroupés dans leur propre encadré, qui
+> n'apparaît que dans ce mode ; en *Mertens*, les réglages sans effet (seuil, coude, fond,
+> calibration) sont grisés. Le panneau défile : sur un petit écran, les boutons d'action
+> restent visibles en bas.
 
 ### Ce que fait le mode « Zones »
 
@@ -391,7 +399,7 @@ Deux points de terrain :
 | **Paliers / niveaux concentriques** | poses discordantes (EXIF arrondis, capteur non linéaire, ciel variable) | mode **Zones**, calibration croisée, marge 20 → 40 px |
 | **Terrasses dans la couronne faible** | chaîne en 16 bits | `set32bits` **avant** l'empilement, puis tout refaire depuis la phase 2 |
 | **Cœur cramé, sans modelé** | écrêtage dur en sortie | **Coude** 0,85 → 0,70 |
-| **Image toute blanche dans Siril** | masters 16 bits enregistrés en flottant > 1 | géré par SirilJ Align (division par un facteur commun) |
+| **Image toute blanche dans Siril** | masters 16 bits enregistrés en flottant > 1 | géré par SirilJ Align (division par une constante du format : 65535 en 16 bits) |
 | **Coins bruités après Corona** | égalisation d'un champ sans signal | **Rayon max couronne**, ou méthode Détail tangentiel |
 | **Rendu « marbré », fond gris** | RHEF/FNRGF sur un champ dominé par le bruit | passer au **Détail tangentiel** |
 | **Protubérances qui disparaissent au stretch** | le GHS écrase la chrominance | GHS **mode luminance** + saturation ×2 dans le composite |
@@ -501,6 +509,7 @@ sa plage, et **ce qui change si vous l'augmentez ou le diminuez**.
 | **Rayon lunaire (px)** | médiane détectée | 0–20000 | Rayon du cercle de contrôle. N'influence **pas** l'alignement lui-même (qui n'utilise que le centre) : c'est une aide visuelle pour valider la détection. |
 | **Verrouiller au rayon médian** | — | — | Impose le rayon médian à toutes les poses — utile quand quelques détections dérivent. |
 | **⊕ Appliquer le centre à toutes** | — | — | Le geste le plus rentable : réglez un centre parfait sur une pose nette et propagez-le. La Lune bouge à peine dans un bracket. |
+| **Définir la pose affichée comme référence** | meilleure confiance | — | Choisit la pose dont le centre sert de cible. Change le **cadrage** de toute la série, pas son échelle. C'est aussi l'image notée comme référence dans `aligned_.seq`. |
 | **Dossier** | dossier des poses | — | Vide = à côté des poses. |
 | **Créer aligned_.seq** | coché | — | Écrit la séquence directement : elle ne référence **que** les images alignées, même si d'autres FITS traînent. |
 
@@ -534,7 +543,15 @@ Une valeur de 1,00 signifie disque sombre enclos détecté (le cas le plus sûr)
 |---|---|---|
 | **Soustraire le fond** + **Percentile** | décoché / 5,0 | Pour le ciel profond. **À laisser décoché en éclipse** : la couronne n'a pas de « fond » à retirer. |
 | **Normaliser la sortie à [0,1]** | coché | Sans effet quand toutes les poses partagent la même vitesse (l'échelle radiométrique est alors préservée volontairement). |
-| **Calibration croisée (anti-bandes)** | coché | Recale gain + offset entre poses voisines. Se **désactive automatiquement** si l'écart médian dépasse ±25 % : ce n'est plus un résidu mais un temps de pose faux — le journal le dit. |
+| **Calibration croisée (anti-bandes)** | coché | Recale gain + offset entre poses voisines. Se **désactive automatiquement** si le gain médian par cran sort de 0,80–1,25 : ce n'est plus un résidu mais un temps de pose faux — le journal le dit. |
+
+### Boutons
+
+| Bouton | Effet |
+|---|---|
+| **⟳ Séquence Siril courante** | Remplace la liste par les images de la séquence ouverte dans Siril (fait au lancement, sauf au-delà de 40 images — chaque pose est lue en entier). |
+| **Estimer les expositions (recouvrement)** ⚠ | Calcule des rapports **relatifs** depuis les pixels communs non saturés, référence = 1. Dépanne quand les EXIF manquent, mais ces valeurs **ne sont pas des secondes** : l'`EXPTIME` écrit dans un master fusionné serait alors faux. Saisissez les vraies vitesses dès que vous les connaissez. |
+| **⏹ Arrêter** | Interrompt la fusion à la fin de la pose en cours. |
 
 ### Colonne « Expo (s) »
 
@@ -589,7 +606,7 @@ radiométrie : une erreur ici se propage à tout le reste.
 
 | Champ | Défaut | Plage | Effet |
 |---|---|---|---|
-| **Réduction du bruit** | 2,0 | 0–10 | Plancher de bruit (× σ estimé). ⬆ moins de grain dans les zones plates et le champ vide ; ⬇ vers 0 laisse le bruit s'amplifier. |
+| **Réduction du bruit** | 2,0 | 0–10 | Deux actions selon la méthode. **FNRGF, MGN, tangentiel** : plancher sous lequel l'écart-type local n'est plus divisé (× σ estimé) — aucun flou. **RHEF** : un lissage gaussien de σ = 0,5 + 0,4 × valeur (soit 1,3 px par défaut) appliqué avant l'égalisation, qui coûte donc un peu de finesse. ⬆ moins de grain dans les zones plates et le champ vide ; ⬇ vers 0 laisse le bruit s'amplifier. |
 | **Coude hautes lumières** | 0,85 | 0,50–1,0 | **Le vrai levier contre la couronne cramée** : la sortie des filtres est bornée, seul cet étirement final écrête. Mesuré : 1,00 → 4,19 % de couronne interne cramée ; 0,85 → 0,80 % ; **0,75 → 0,00 %**. Sans effet en *Détail tangentiel*. |
 | **Neutraliser la couronne** | 0,8 | 0–1 | Désature la couronne (blanche par nature) en préservant le rouge Hα. Maximise le **rapport** de saturation couronne/protubérances : 1,6× à 0 → 74× à 0,8. La saturation absolue se remonte ensuite d'un curseur. |
 | **Retirer la dominante** | coché | — | Balance des blancs mesurée sur la couronne seule, pixels rouges exclus pour ne pas blanchir les protubérances. |

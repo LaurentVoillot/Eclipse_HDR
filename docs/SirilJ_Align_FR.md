@@ -127,9 +127,17 @@ vous indiquez), plus la séquence **`aligned_.seq`** si l'option est cochée.
 Deux points importants pour la suite du traitement :
 
 - Les en-têtes sont **préservés**, `EXPTIME` compris — c'est ce dont FusionHDR a besoin.
-- La sortie est divisée par un **facteur commun** pour tenir dans [0,1] : l'échelle
-  **relative** entre poses est donc conservée, condition indispensable à une fusion HDR
-  radiométriquement correcte.
+- La sortie est divisée par une **constante tirée du format du fichier** (65535 pour les
+  FITS 16 bits produits par `convert`, 1 pour un flottant déjà normalisé) pour tenir dans
+  [0,1] — Siril affiche en blanc tout flottant supérieur à 1. Ce diviseur est le même d'une
+  exécution à l'autre, **donc d'une vitesse à l'autre** : la relation
+  valeur ∝ pose × luminance survit à la phase 2, où le mode ☾ est lancé une fois par vitesse.
+
+  > Jusqu'à la v1.0.0 incluse, le diviseur était le maximum observé dans l'exécution en
+  > cours. Chaque vitesse avait donc le sien, et les masters n'étaient plus comparables
+  > entre eux (écart mesuré : ×29,6 sur un cas d'essai à deux vitesses). Le symptôme en
+  > aval était un message de FusionHDR accusant à tort les temps de pose. Si vous avez
+  > des masters produits par une version antérieure, refaites la phase 2.
 
 Le fichier `aligned_.seq` est écrit directement plutôt que via `convert`, afin qu'il ne
 référence **que** les images alignées, même si d'autres FITS traînent dans le dossier.

@@ -6,9 +6,9 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# Fusionne SirilJ_SolarAlign_v1.1 (multi-points, surface) et EclipseAlign
-# (recalage sur la Lune, inter-poses) en un seul outil à deux modes. Les
-# deux scripts d'origine restent inchangés.
+# Réunit en un seul outil à deux modes l'alignement multi-points de la surface
+# solaire (ex-SirilJ_SolarAlign_v1.1) et le recalage sur la Lune (ex-EclipseAlign,
+# retiré du dépôt : ce script le remplace).
 #
 # Crédits
 # -------
@@ -55,20 +55,18 @@ s.ensure_installed("numpy", "astropy", "scipy", "opencv-python", "PyQt6")
 import numpy as np
 import cv2
 from pathlib import Path
-from typing import Optional
 
 from astropy.io import fits
-from scipy.ndimage import (gaussian_filter, shift as ndshift, label,
-                           binary_closing, map_coordinates)
+from scipy.ndimage import gaussian_filter, label, binary_closing, map_coordinates
 
 from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
     QLabel, QLineEdit, QPushButton, QComboBox, QCheckBox, QSpinBox,
     QProgressBar, QTextEdit, QFileDialog, QGroupBox, QStackedWidget,
-    QGraphicsView, QGraphicsScene, QGraphicsPixmapItem,
+    QGraphicsView, QGraphicsScene,
     QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView
 )
-from PyQt6.QtCore import Qt, QThread, pyqtSignal, QSettings, QTimer
+from PyQt6.QtCore import Qt, QThread, pyqtSignal, QTimer
 from PyQt6.QtGui import QImage, QPixmap, QPainter, QPen, QColor
 
 VERSION = "1.0.0"
@@ -160,9 +158,9 @@ def save_fits(data, hdr, path, moon=None):
 
     `moon` = (cx, cy, r) APRÈS recalage : écrit MOONX/MOONY/MOONR dans
     l'en-tête. Le cercle voyage ainsi avec la donnée, mesuré sur l'image brute
-    au moment du recalage — les outils en aval (EclipseComposite, Corona) n'ont
-    plus à le redécouvrir sur une image déjà traitée, où un recadrage circulaire
-    peut les induire en erreur."""
+    au moment du recalage. EclipseComposite les relit sur les poses alignées.
+    (FusionHDR ne les recopie pas dans le HDR et Corona redétecte le disque :
+    la chaîne s'arrête donc aux poses alignées.)"""
     out = np.asarray(data, dtype=np.float32)
     h = hdr.copy()
     for kw in ("BZERO", "BSCALE", "BLANK", "DATAMAX", "DATAMIN"):
@@ -172,6 +170,81 @@ def save_fits(data, hdr, path, moon=None):
         h["MOONY"] = (float(moon[1]), "px, centre Lune (SirilJ Align)")
         h["MOONR"] = (float(moon[2]), "px, rayon Lune (SirilJ Align)")
     fits.PrimaryHDU(out, header=h).writeto(path, overwrite=True)
+
+def fits_full_scale(path, dmax):
+    """Pleine échelle d'un FITS d'après son FORMAT — jamais d'après son contenu.
+
+    Les poses sont ramenées dans [0,1] pour que Siril les affiche (un flottant
+    supérieur à 1 y paraît blanc). Le diviseur doit être une CONSTANTE : si
+    l'on divisait par le maximum observé, chaque exécution — donc chaque
+    vitesse, traitées une à une en phase 2 — aurait le sien, et les masters ne
+    seraient plus proportionnels à pose × luminance. Mesuré : ×29,6 d'écart
+    entre deux vitesses sur un cas d'essai, et une fusion HDR qui accuse alors
+    à tort les temps de pose.
+
+    `convert` de Siril produit du 16 bits en ADU, même après `set32bits`.
+      entiers 8 / 16 / 32 bits → 255 / 65535 / 2³²−1
+      flottant déjà normalisé (max ≤ 1,5) → 1
+      flottant en ADU → 65535
+    """
+    try:
+        bitpix = int(fits.getheader(path).get("BITPIX", -32))
+    except Exception:
+        bitpix = -32
+    if bitpix == 8:
+        return 255.0
+    if bitpix == 16:
+        return 65535.0
+    if bitpix == 32:
+        return 4294967295.0
+    return 1.0 if dmax <= 1.5 else 65535.0
+
+
+def translate(data, dx, dy):
+    """Translation sous-pixel de (dx, dy) px : sortie[y, x] = entrée(y − dy, x − dx).
+
+    Interpolation bilinéaire écrite en clair — quatre copies décalées d'un
+    nombre entier de pixels, pondérées par la partie fractionnaire. Résultat
+    identique à `scipy.ndimage.shift(order=1, mode="constant")` à l'arrondi
+    flottant près (10⁻⁷, bords et marches franches compris), en 0,36 s au lieu
+    de 6,0 s pour une pose couleur de 45 Mpx.
+
+    `cv2.warpAffine` serait encore plus rapide, mais il quantifie les poids au
+    1/32 de pixel et interpole le pixel de bord vers zéro : sur un bord franc
+    l'écart atteint 0,7 en valeur. Ici on recale des données radiométriques,
+    donc pas d'approximation.
+
+    Hors champ = 0 franc, y compris le pixel de bord partiellement couvert :
+    une fraction de sa valeur passerait pour une mesure, alors que zéro est
+    lu par Siril comme « pas de donnée » et écarté de l'empilement.
+    """
+    def one(a):
+        H, W = a.shape
+        kx = int(np.floor(dx)); tx = np.float32(dx - kx)
+        ky = int(np.floor(dy)); ty = np.float32(dy - ky)
+        out = np.zeros((H, W), np.float32)
+        for sy, wy in ((ky, 1 - ty), (ky + 1, ty)):
+            for sx, wx in ((kx, 1 - tx), (kx + 1, tx)):
+                w = np.float32(wy * wx)
+                y0, y1 = max(0, sy), min(H, H + sy)
+                x0, x1 = max(0, sx), min(W, W + sx)
+                if w == 0 or y0 >= y1 or x0 >= x1:
+                    continue
+                out[y0:y1, x0:x1] += w * a[y0 - sy:y1 - sy, x0 - sx:x1 - sx]
+        # domaine valide : la position source doit tomber dans l'image
+        lo, hi = int(np.ceil(dx)), int(np.floor(W - 1 + dx))
+        out[:, :max(lo, 0)] = 0
+        out[:, max(hi + 1, 0):] = 0
+        lo, hi = int(np.ceil(dy)), int(np.floor(H - 1 + dy))
+        out[:max(lo, 0), :] = 0
+        out[max(hi + 1, 0):, :] = 0
+        return out
+
+    data = np.asarray(data, dtype=np.float32)
+    if data.ndim == 2:
+        return one(data)
+    return np.stack([one(data[c]) for c in range(data.shape[0])])
+
 
 def _mtf(x, m, lo, hi):
     dist = hi - lo
@@ -882,10 +955,7 @@ class PartialAlignWorker(QThread):
             def ecrire(centre, ref, folder, base, cnt, tag):
                 dy = ref[1] - centre[1]
                 dx = ref[0] - centre[0]
-                if data.ndim == 2:
-                    out = ndshift(data, (dy, dx), order=1, mode="constant", cval=0.0)
-                else:
-                    out = ndshift(data, (0, dy, dx), order=1, mode="constant", cval=0.0)
+                out = translate(data, dx, dy)
                 dst = str(Path(folder) / f"{base}_{cnt+1:05d}.fit")
                 save_fits(out, hdr, dst,
                           moon=(ref[0], ref[1], centre[2]) if tag == "Lune" else None)
@@ -916,15 +986,15 @@ class MoonAlignWorker(QThread):
     done     = pyqtSignal(int, int, str)
     error    = pyqtSignal(str)
 
-    def __init__(self, items, ref_cx, ref_cy, out_dir, scale=1.0, radius=0.0,
-                 parent=None):
+    def __init__(self, items, ref_cx, ref_cy, out_dir, radius=0.0, parent=None):
         super().__init__(parent)
         self.items = items          # [{path, cx, cy}]
         self.ref_cx = ref_cx
         self.ref_cy = ref_cy
         self.radius = float(radius)
         self.out_dir = out_dir
-        self.scale = scale if scale > 0 else 1.0   # diviseur commun → sortie [0,1]
+        self.ok_indexes = []        # indices d'entrée des poses écrites, dans l'ordre
+        self.scales = set()         # pleines échelles rencontrées (cf. fits_full_scale)
         self._abort = False
 
     def abort(self): self._abort = True
@@ -944,17 +1014,18 @@ class MoonAlignWorker(QThread):
                 data, hdr = load_fits(it["path"])
                 dy = self.ref_cy - it["cy"]
                 dx = self.ref_cx - it["cx"]
-                if data.ndim == 2:
-                    out = ndshift(data, (dy, dx), order=1, mode="constant", cval=0.0)
-                else:
-                    out = ndshift(data, (0, dy, dx), order=1, mode="constant", cval=0.0)
-                out = np.clip(out / self.scale, 0.0, 1.0)
+                # Diviseur FIXE, tiré du format du fichier : identique d'une
+                # exécution à l'autre, donc d'une vitesse à l'autre.
+                fs = fits_full_scale(it["path"], float(np.max(data)))
+                self.scales.add(fs)
+                out = np.maximum(translate(data, dx, dy) / np.float32(fs), 0.0)
                 dst = str(Path(self.out_dir) / f"aligned_{n_ok+1:05d}.fit")
                 # après recalage, la Lune est au centre de référence
                 save_fits(out, hdr, dst,
                           moon=(self.ref_cx, self.ref_cy, self.radius)
                           if self.radius else None)
                 n_ok += 1
+                self.ok_indexes.append(i)
                 self.progress.emit(int(100*(i+1)/n),
                                    f"✓ {i+1}/{n}  —  {name}  (Δ {dx:+.1f},{dy:+.1f})")
             except Exception as e:
@@ -1237,8 +1308,9 @@ class AlignWindow(QMainWindow):
         for txt, fn in (("La sélection", self._remove_sel), ("Tout", self._clear)):
             b = QPushButton(txt); b.clicked.connect(fn); rm_row.addWidget(b)
         rm_row.addStretch(); gv.addLayout(rm_row)
-        b_det = QPushButton("↻ Détecter la Lune (toutes)"); b_det.clicked.connect(self._detect_all)
-        gv.addWidget(b_det)
+        self.btn_det = QPushButton("↻ Détecter la Lune (toutes)")
+        self.btn_det.clicked.connect(self._detect_all)
+        gv.addWidget(self.btn_det)
         lv.addWidget(grp)
 
         grp2 = QGroupBox("Référence & rayon")
@@ -1284,10 +1356,13 @@ class AlignWindow(QMainWindow):
         self.btn_align = QPushButton("▶  Aligner sur la Lune"); self.btn_align.setObjectName("BtnGo")
         self.btn_align.clicked.connect(self._do_align)
         lv.addWidget(self.btn_align)
+        self.btn_moon_abort = QPushButton("⏹  Arrêter"); self.btn_moon_abort.setEnabled(False)
+        self.btn_moon_abort.clicked.connect(self._abort_all)
+        lv.addWidget(self.btn_moon_abort)
         return page
 
     # =========================================================================
-    #  Bascule de mode
+    #  ◑  PARTIALITÉ (mode masqué — voir _build_ui)
     # =========================================================================
     def _build_partial_page(self):
         page = QWidget(); lv = QVBoxLayout(page)
@@ -1422,6 +1497,9 @@ class AlignWindow(QMainWindow):
         siril_safe_cmd(self.siril, f'cd "{orig}"')
         self._log("→ Dans Siril : ouvrez la séquence voulue, puis exportez en film.")
 
+    # =========================================================================
+    #  Bascule de mode
+    # =========================================================================
     def _on_mode_changed(self, idx):
         self.mode = ("sun", "moon", "partial")[idx]
         self.stack.setCurrentIndex(idx)
@@ -1654,7 +1732,7 @@ class AlignWindow(QMainWindow):
                 data, _ = load_fits(p)
                 self._items.append({"path": p, "cx": data.shape[-1] / 2.0,
                                     "cy": data.shape[-2] / 2.0, "r": 0.0, "conf": 0.0,
-                                    "shape": data.shape, "dmax": float(np.max(data))})
+                                    "shape": data.shape})
                 added += 1
             except Exception as e:
                 self._log(f"✗ {Path(p).name} : {e}")
@@ -1740,14 +1818,29 @@ class AlignWindow(QMainWindow):
     # =========================================================================
     #  ☾  ÉCLIPSE — détection
     # =========================================================================
+    def _moon_busy(self):
+        return any(w is not None and w.isRunning()
+                   for w in (self._detect, self._moon_align))
+
+    def _set_moon_busy(self, on):
+        """Un seul calcul à la fois : relancer une détection par-dessus la
+        précédente détruirait un thread en cours d'exécution."""
+        self.btn_det.setEnabled(not on)
+        self.btn_align.setEnabled(not on)
+        self.btn_moon_abort.setEnabled(on)
+
     def _detect_all(self):
-        if not self._items:
+        if not self._items or self._moon_busy():
             return
         self.prog.setValue(0)
+        self._set_moon_busy(True)
         self._log("Détection du limbe (RANSAC)…")
         self._detect = DetectWorker([it["path"] for it in self._items])
         self._detect.result.connect(self._on_detect_one)
         self._detect.done.connect(self._on_detect_done)
+        # `finished` part aussi après un arrêt, où `done` n'est pas émis.
+        self._detect.finished.connect(lambda: (self._set_moon_busy(False),
+                                               self._refresh_table()))
         self._detect.start()
 
     def _on_detect_one(self, i, res):
@@ -1872,6 +1965,8 @@ class AlignWindow(QMainWindow):
             self.lbl_ref.setText(f"Référence : {Path(self._items[self._ref_idx]['path']).name}")
 
     def _do_align(self):
+        if self._moon_busy():
+            return
         if len(self._items) < 2:
             self._log("Ajoutez au moins deux poses."); return
         if self._ref_idx < 0:
@@ -1881,33 +1976,46 @@ class AlignWindow(QMainWindow):
         ref = self._items[self._ref_idx]
         out = self.ed_out.text().strip() or str(Path(self._items[0]["path"]).parent)
         self._out_dir = out
-        gmax = max((it.get("dmax", 1.0) for it in self._items), default=1.0)
-        scale = gmax if gmax > 1.5 else 1.0
-        self.btn_align.setEnabled(False); self.prog.setValue(0)
+        self._set_moon_busy(True); self.prog.setValue(0)
         self._log(f"━━ Alignement sur la Lune → {out}  "
-                  f"(réf : {Path(ref['path']).name}, échelle ÷{scale:.0f})")
+                  f"(réf : {Path(ref['path']).name})")
         self._moon_align = MoonAlignWorker(
             [{"path": it["path"], "cx": it["cx"], "cy": it["cy"]} for it in self._items],
-            ref["cx"], ref["cy"], out, scale=scale,
+            ref["cx"], ref["cy"], out,
             radius=(self._radius if self._radius > 0 else ref.get("r", 0.0)))
         self._moon_align.progress.connect(lambda v, m: (self.prog.setValue(v), self._log(m)))
         self._moon_align.done.connect(self._on_moon_done)
-        self._moon_align.error.connect(lambda e: (self._log(f"✗ {e}"),
-                                                  self.btn_align.setEnabled(True)))
+        self._moon_align.error.connect(lambda e: self._log(f"✗ {e}"))
+        self._moon_align.finished.connect(lambda: self._set_moon_busy(False))
         self._moon_align.start()
 
     def _on_moon_done(self, n_ok, n, out_dir):
-        self.btn_align.setEnabled(True)
+        w = self._moon_align
+        scales = sorted(getattr(w, "scales", ()))
         self._log(f"✓ {n_ok}/{n} poses alignées → {out_dir}")
+        if scales:
+            self._log("   Échelle : valeurs ÷ " + " et ÷ ".join(f"{v:.0f}" for v in scales)
+                      + " (constante du format de fichier — identique pour toutes "
+                        "les vitesses).")
+        if len(scales) > 1:
+            self._log("⚠ Formats mélangés (entiers et flottants) : chaque pose a été "
+                      "ramenée à SA pleine échelle. Vérifiez que c'est voulu.")
         siril_safe_log(self.siril, f"SirilJ Align — {n_ok}/{n} poses alignées sur la Lune.")
         if self.chk_seq.isChecked() and n_ok > 0:
-            self._write_seq(out_dir, n_ok)
+            self._write_seq(out_dir, n_ok, list(getattr(w, "ok_indexes", [])))
 
-    def _write_seq(self, out_dir, n_ok):
+    def _write_seq(self, out_dir, n_ok, ok_indexes=()):
         """Écrit aligned_.seq directement (ne référence que aligned_NNNNN.fit,
-        donc aucun mélange même si d'autres FITS traînent — contrairement à convert)."""
+        donc aucun mélange même si d'autres FITS traînent — contrairement à convert).
+
+        Les sorties sont numérotées dans l'ordre des poses RÉUSSIES : si l'une
+        échoue, les suivantes remontent d'un rang. La référence du .seq est
+        donc cherchée dans cette liste, pas reprise telle quelle de la table."""
         layers = 3 if (self._items and len(self._items[0]["shape"]) == 3) else 1
-        ref0 = max(0, min(self._ref_idx, n_ok - 1))
+        if self._ref_idx in ok_indexes:
+            ref0 = list(ok_indexes).index(self._ref_idx)
+        else:
+            ref0 = max(0, min(self._ref_idx, n_ok - 1))
         try:
             lines = ["#Siril sequence file. Généré par SirilJ Align.",
                      f"S 'aligned_' 1 {n_ok} {n_ok} 5 {ref0} 1", f"L {layers}"]
@@ -1928,7 +2036,7 @@ class AlignWindow(QMainWindow):
     def _log(self, msg):
         esc = html.escape(msg)
         weight = "bold" if msg.lstrip().startswith(("⚠", "✗")) else "normal"
-        self.log.append(f'<div style="font-weight:{weight}">{esc}</div>')
+        self.log.append(f'<div style="white-space:pre-wrap; font-weight:{weight}">{esc}</div>')
         self.log.ensureCursorVisible()
         self.statusBar().showMessage(msg)
 
