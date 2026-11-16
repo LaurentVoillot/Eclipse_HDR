@@ -24,7 +24,8 @@
 
 """
 Corona — révèle la structure de la couronne solaire (streamers, jets,
-boucles). Trois méthodes éprouvées (références sunkit-image / SunPy) :
+boucles). Quatre méthodes : trois filtres éprouvés (références sunkit-image /
+SunPy) et le détail tangentiel, propre à cette version :
 
 RHEF — Radial Histogram Equalizing Filter (Gilly & Cranmer 2025) [défaut]
     Chaque pixel est remplacé par son rang en percentile DANS son anneau
@@ -61,6 +62,7 @@ Compatibilité
 
 import sys
 import os
+import html
 import tempfile
 
 try:
@@ -73,7 +75,6 @@ s.ensure_installed("numpy", "astropy", "scipy", "PyQt6")
 
 import numpy as np
 from pathlib import Path
-from typing import Optional
 
 from astropy.io import fits
 from scipy.ndimage import (gaussian_filter, gaussian_filter1d, label,
@@ -83,7 +84,7 @@ from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QGridLayout, QLabel, QPushButton, QComboBox, QCheckBox, QDoubleSpinBox,
     QSpinBox, QProgressBar, QTextEdit, QFileDialog, QGroupBox,
-    QGraphicsView, QGraphicsScene, QGraphicsPixmapItem
+    QGraphicsView, QGraphicsScene
 )
 from PyQt6.QtCore import Qt, QThread, pyqtSignal, QTimer
 from PyQt6.QtGui import QImage, QPixmap, QPainter, QColor, QPen
@@ -309,7 +310,7 @@ def detect_disk(lum):
     return float(xs.mean()), float(ys.mean()), float(np.sqrt(bs / np.pi))
 
 
-# ── NRGF — Normalized Radial Gradient Filter (Morgan 2006) ───────────────────────
+# ── Méthodes radiales — bruit, RHEF, FNRGF ───────────────────────────────────────
 def _noise_sigma(a):
     """Estimation robuste du bruit : 1,4826 × MAD(I − gaussien(I, 1))."""
     hi = a - gaussian_filter(a, 1.0, truncate=3.0)
@@ -335,7 +336,8 @@ def rhef(lum, cx, cy, lunar_r=0.0, denoise=2.0, rmax_px=0.0):
         a = gaussian_filter(a, ss, truncate=3.0)
         red = max(2.0 * ss * np.sqrt(np.pi), 1.0)   # réduction du bruit blanc par le lissage
     H, W = a.shape
-    yy, xx = np.indices((H, W)).astype(np.float32)
+    yy = np.arange(H, dtype=np.float32)[:, None]     # grille par diffusion :
+    xx = np.arange(W, dtype=np.float32)[None, :]     # pas de plans d'indices
     r = np.hypot(xx - cx, yy - cy)
     rmax = float(rmax_px) if rmax_px and rmax_px > 0 else float(r.max())
     nb = int(r.max()) + 1
@@ -375,7 +377,8 @@ def fnrgf(lum, cx, cy, lunar_r=0.0, order=8, smooth=8.0, denoise=2.0, rmax_px=0.
     aplati. Retourne [0,1] ; disque + au-delà → sombre."""
     a = lum.astype(np.float32)
     H, W = a.shape
-    yy, xx = np.indices((H, W)).astype(np.float32)
+    yy = np.arange(H, dtype=np.float32)[:, None]     # grille par diffusion :
+    xx = np.arange(W, dtype=np.float32)[None, :]     # pas de plans d'indices
     r = np.hypot(xx - cx, yy - cy)
     th = np.arctan2(yy - cy, xx - cx)
     rmax = float(rmax_px) if rmax_px and rmax_px > 0 else float(r.max())
@@ -444,7 +447,8 @@ def tangential_detail(lum, cx, cy, lunar_r=0.0, arc_deg=8.0, strength=1.0,
     Retour : image + force × détail (échelle d'origine, ≥ 0)."""
     a = lum.astype(np.float32)
     H, W = a.shape
-    yy, xx = np.indices((H, W)).astype(np.float32)
+    yy = np.arange(H, dtype=np.float32)[:, None]     # grille par diffusion :
+    xx = np.arange(W, dtype=np.float32)[None, :]     # pas de plans d'indices
     r = np.hypot(xx - cx, yy - cy)
     maxR = float(r.max())
     nr = int(maxR) + 2
@@ -517,8 +521,8 @@ class ImageLoadWorker(QThread):
                 except Exception: pass
 
 
-# ── MGN worker ───────────────────────────────────────────────────────────────
-class MGNWorker(QThread):
+# ── Worker de traitement (les quatre méthodes) ──────────────────────────────────
+class CoronaWorker(QThread):
     progress = pyqtSignal(int, str)
     done     = pyqtSignal(object)
     error    = pyqtSignal(str)
@@ -602,7 +606,8 @@ class MGNWorker(QThread):
             lr = float(p.get("lunar_r", 0.0))
             if p.get("disc_grey", True) and lr > 4:
                 H0, W0 = out.shape[-2], out.shape[-1]
-                gy, gx = np.indices((H0, W0)).astype(np.float32)
+                gy = np.arange(H0, dtype=np.float32)[:, None]
+                gx = np.arange(W0, dtype=np.float32)[None, :]
                 rr = np.hypot(gx - p["cx"], gy - p["cy"])
                 lum_o = out if out.ndim == 2 else out.mean(axis=0)
                 ref = (rr > lr * 1.05) & (lum_o > 0)
@@ -619,7 +624,7 @@ class MGNWorker(QThread):
             self.error.emit(str(e))
 
 
-# ── Vue : clic-glissé gauche = centre (RHEF/FNRGF), molette = zoom, Maj+molette =
+# ── Vue : clic-glissé gauche = centre (méthodes radiales), molette = zoom, Maj+molette =
 #         rayon lunaire, clic milieu glissé = déplacer la vue ──────────────────
 class CenterView(QGraphicsView):
     center_at        = pyqtSignal(float, float)
@@ -694,7 +699,7 @@ class CoronaWindow(QMainWindow):
     def __init__(self, siril):
         super().__init__()
         self.siril = siril
-        self.setWindowTitle(f"Corona v1.1 (détail tangentiel) — v{VERSION}")
+        self.setWindowTitle(f"Corona — détail tangentiel — v{VERSION}")
         self.setMinimumSize(980, 660)
         self.setStyleSheet(DARK_SS)
 
@@ -738,8 +743,8 @@ class CoronaWindow(QMainWindow):
         mrow.addWidget(self.cmb_method)
         lv.addLayout(mrow)
 
-        # ── Groupe centre (méthodes radiales : RHEF / FNRGF) ──────────────────
-        self.grp_center = QGroupBox("Centre — méthodes radiales (RHEF / FNRGF)")
+        # ── Groupe centre (méthodes radiales : RHEF / FNRGF / tangentiel) ─────
+        self.grp_center = QGroupBox("Centre — RHEF / FNRGF / tangentiel")
         gn = QGridLayout(self.grp_center)
         b_auto = QPushButton("◎ Détecter le centre")
         b_auto.clicked.connect(self._auto_center)
@@ -940,7 +945,7 @@ class CoronaWindow(QMainWindow):
         self._draw_overlay()
 
     # =========================================================================
-    #  Méthode & centre (NRGF)
+    #  Méthode & centre (RHEF / FNRGF / tangentiel)
     # =========================================================================
     def _on_method_changed(self, idx):
         # 0 = RHEF, 1 = FNRGF, 2 = MGN, 3 = Détail tangentiel
@@ -1061,7 +1066,7 @@ class CoronaWindow(QMainWindow):
         else:
             self._log(f"━━ MGN (échelles {self.cmb_scales.currentText()}, "
                       f"k={params['k']:.2g}, γ={params['gamma']:.2g}, h={params['h']:.2g})")
-        self._worker = MGNWorker(self.data, params)
+        self._worker = CoronaWorker(self.data, params)
         self._worker.progress.connect(lambda v, m: (self.prog.setValue(v), self._log(m)))
         self._worker.done.connect(self._on_done)
         self._worker.error.connect(lambda e: (self._log(f"✗ {e}"),
@@ -1096,15 +1101,23 @@ class CoronaWindow(QMainWindow):
 
     # =========================================================================
     def _log(self, msg):
-        self.log.append(msg)
+        # même présentation que SirilJ Align : texte échappé, alertes en gras
+        weight = "bold" if msg.lstrip().startswith(("⚠", "✗")) else "normal"
+        self.log.append(f'<div style="white-space:pre-wrap; font-weight:{weight}">'
+                        f'{html.escape(msg)}</div>')
         self.log.ensureCursorVisible()
         self.statusBar().showMessage(msg)
 
     def closeEvent(self, event):
-        for w in (self._loader, self._worker):
-            if w and w.isRunning():
-                w.requestInterruption()
-                w.wait(4000)
+        # Un filtre est un seul appel numpy : il ne peut pas être interrompu en
+        # cours de route (11 à 34 s à 45 Mpx). Attendre quatre secondes puis
+        # détruire la fenêtre laissait donc un thread vivant derrière elle. On
+        # masque la fenêtre tout de suite, et on attend la fin réelle du calcul.
+        busy = [w for w in (self._loader, self._worker) if w and w.isRunning()]
+        if busy:
+            self.hide()
+            for w in busy:
+                w.wait()
         super().closeEvent(event)
 
 

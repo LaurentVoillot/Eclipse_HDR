@@ -39,14 +39,19 @@ Usage général (pas seulement éclipse) :
 Principe
 --------
 Chaque pose est ramenée à une radiance commune (valeur / temps_de_pose),
-puis combinée pixel à pixel :
+puis combinée pixel à pixel. Cinq modes :
+  • Zones non saturées (défaut, v1.2) — masque de saturation par pose,
+    étendu d'une marge, puis fondu sur la DISTANCE à ce masque : le relais
+    entre poses se fait loin de la saturation, en zone linéaire. Parmi les
+    poses valides, pondération à variance minimale. Masque lunaire fondé
+    sur le désaccord entre poses, protubérances superposées sans leur halo.
+  • Variance minimale (v1.1) — poids = 1/Var(radiance) par pixel, modèle de
+    bruit Var(I)=a+b·I mesuré sur chaque pose ; passe continûment de w∝t²
+    (zones faibles, bruit de lecture) à w∝t (zones brillantes, photons).
   • Remplacement par seuil — la plus longue pose non saturée gagne
   • Mélange pondéré — moyenne pondérée par l'exposition (SNR), hors saturation
-  • Variance minimale (défaut, v1.1) — poids = 1/Var(radiance) par pixel :
-    l'estimateur statistiquement optimal. Le modèle de bruit Var(I)=a+b·I
-    (lecture + photons) est mesuré automatiquement sur chaque pose ;
-    aucun réglage. Passe continûment de w∝t² (zones faibles, bruit de
-    lecture) à w∝t (zones brillantes, bruit de photons).
+  • Fusion d'expositions (Mertens 2007) — rendu tone-mappé direct, sans
+    temps de pose ni seuil ; la sortie n'est plus linéaire.
 
 Les images doivent être **déjà recalées** (même cadrage) et linéaires.
 L'alignement et la calibration restent à faire en amont (Siril, etc.).
@@ -54,11 +59,13 @@ L'alignement et la calibration restent à faire en amont (Siril, etc.).
 Compatibilité
 -------------
 • Siril 1.3+   • Python 3.10+ (via sirilpy)
-• Dépendances : numpy, astropy, PyQt6
+• Dépendances : numpy, astropy, scipy, PyQt6
 """
 
 import sys
 import os
+import re
+import html
 
 try:
     import sirilpy as s
@@ -80,10 +87,10 @@ from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QGridLayout, QLabel, QPushButton, QComboBox, QCheckBox, QSpinBox,
     QDoubleSpinBox, QProgressBar, QTextEdit, QFileDialog, QGroupBox,
-    QGraphicsView, QGraphicsScene, QGraphicsPixmapItem,
+    QGraphicsView, QGraphicsScene, QScrollArea, QFrame,
     QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView
 )
-from PyQt6.QtCore import Qt, QThread, pyqtSignal, QSettings, QTimer
+from PyQt6.QtCore import Qt, QThread, pyqtSignal, QTimer
 from PyQt6.QtGui import QImage, QPixmap, QPainter
 
 VERSION = "1.2.0"
@@ -125,7 +132,20 @@ QTableWidget::item:selected { background:#3a5f3a; }
 QHeaderView::section { background:#333; color:#aaa; padding:3px; border:1px solid #444; }
 QScrollBar:vertical   { background:#2b2b2b; width:10px; }
 QScrollBar::handle:vertical { background:#555; border-radius:5px; }
+QScrollArea        { border:none; }
 """
+
+FITS_EXT = {".fit", ".fits", ".fts"}
+
+#: Au-delà, la séquence ouverte dans Siril n'est pas chargée d'office au
+#: lancement (chaque pose est lue en entier) : une fusion HDR porte sur une
+#: poignée de masters, pas sur une série de sous-poses.
+AUTOLOAD_MAX = 40
+
+
+def natural_key(name: str):
+    return [int(c) if c.isdigit() else c.lower() for c in re.split(r"(\d+)", name)]
+
 
 # ── FITS helpers ────────────────────────────────────────────────────────────────
 def load_fits(path: str) -> tuple[np.ndarray, fits.Header]:
@@ -395,6 +415,19 @@ def _prominence_detail(rad, rr, rri, nb, r_in, r_out, sigma_lum, k_sig=3.0):
     return det * (g if det.ndim == 2 else g[None, :, :])
 
 
+def moon_mask(shape, gy, gx, c):
+    """Masque « je vois la Lune » d'une pose : 1 dans le disque → 0 dehors.
+
+    Bord adouci sur 6 px et décalé de +4 px (le rayon détecté, √(aire/π),
+    sous-estime un peu le bord réel). Cercle non détecté → la pose ne
+    revendique rien (masque nul).
+    """
+    if c is None:
+        return np.zeros(shape, np.float32)
+    dd = np.hypot(gx - c[0], gy - c[1])
+    return 1.0 - np.clip((dd - (c[2] + 4.0)) / 6.0, 0.0, 1.0).astype(np.float32)
+
+
 def detect_moon_disk(lum):
     """Disque sombre enclos par la couronne → (cx, cy, r) ou None."""
     a = gaussian_filter(lum.astype(np.float32), 2.0)
@@ -584,10 +617,11 @@ class HDRWorker(QThread):
                 bps = {int(fits.getheader(p).get("BITPIX", -32)) for p, _ in items}
                 if any(b in (8, 16) for b in bps):
                     self.progress.emit(1,
-                        "⚠ Poses en entiers 8/16 bits détectées. Passez Siril en "
-                        "32 bits (commande set32bits) et refaites conversion + "
-                        "empilement des masters — sinon la postérisation résiduelle "
-                        "persistera malgré la fusion 32 bits.")
+                        "⚠ Poses en entiers 8/16 bits détectées. Si ce sont des "
+                        "masters, refaites leur empilement en 32 bits (option -32b "
+                        "de stack) — sinon la postérisation résiduelle persistera "
+                        "malgré la fusion 32 bits. (Des sous-poses 16 bits sorties "
+                        "de « convert » sont normales : Siril les écrit ainsi.)")
             except Exception:
                 pass
 
@@ -736,8 +770,7 @@ class HDRWorker(QThread):
                                            "lunaire désactivé.")
                 H0 = W0 = None
                 moon_grid = None
-                m_list = None          # masque « je vois la Lune » par pose
-                all_moon = None        # min des m_k : toutes les poses d'accord
+                all_moon = None        # min des masques : toutes les poses d'accord
                 limbM = None
                 limb_on = bool(self.p.get("limb_mono", False))
                 prom_on = bool(self.p.get("prom_overlay", True))
@@ -768,22 +801,19 @@ class HDRWorker(QThread):
                     # Masques lunaires : préparés une fois pour toutes les poses.
                     if moon_grid is None:
                         H0, W0 = val.shape
-                        gy, gx = np.indices((H0, W0)).astype(np.float32)
+                        # Grille par diffusion (une colonne × une ligne) : les
+                        # distances se calculent sans matérialiser deux plans
+                        # d'indices — 1,1 Go de pic en moins à 45 Mpx.
+                        gy = np.arange(H0, dtype=np.float32)[:, None]
+                        gx = np.arange(W0, dtype=np.float32)[None, :]
                         moon_grid = (gy, gx)
-                        m_list = []
-                        for c in circles:
-                            if c is None:            # cercle non détecté : cette
-                                m_list.append(np.zeros((H0, W0), np.float32))
-                                continue             # pose ne revendique rien
-                            dd = np.hypot(gx - c[0], gy - c[1])
-                            # 1 dans la Lune → 0 dehors, bord adouci sur 6 px, et
-                            # décalé de +4 px : le rayon détecté (√(aire/π))
-                            # sous-estime un peu le bord réel.
-                            m_list.append(1.0 - np.clip((dd - (c[2] + 4.0)) / 6.0,
-                                                        0.0, 1.0).astype(np.float32))
-                        all_moon = m_list[0].copy()
-                        for m in m_list[1:]:
-                            all_moon = np.minimum(all_moon, m)
+                        # Seule l'intersection est conservée ; le masque de
+                        # chaque pose est recalculé à son tour (0,1 s) au lieu
+                        # de garder un plan par pose en mémoire.
+                        all_moon = moon_mask((H0, W0), gy, gx, circles[0])
+                        for c in circles[1:]:
+                            all_moon = np.minimum(all_moon,
+                                                  moon_mask((H0, W0), gy, gx, c))
                         limbM = np.zeros((H0, W0), np.float32)
                         if limb_on and any(c is not None for c in circles):
                             mband = np.zeros((H0, W0), bool)
@@ -801,7 +831,8 @@ class HDRWorker(QThread):
                     #   • cette pose voit la Lune mais une autre voit la couronne
                     #     → cette pose se tait (c'est elle qui créait les taches) ;
                     #   • cette pose ne voit pas la Lune → elle vote pleinement.
-                    m_k = m_list[k - 1]
+                    m_k = moon_mask((H0, W0), moon_grid[0], moon_grid[1],
+                                    circles[k - 1])
                     allow = (1.0 - m_k + m_k * all_moon).astype(np.float32)
                     if limb_on and limbM is not None and (k - 1) != short_i:
                         allow = allow * (1.0 - limbM)
@@ -1053,19 +1084,25 @@ class FusionHDRWindow(QMainWindow):
     def __init__(self, siril):
         super().__init__()
         self.siril = siril
-        self.setWindowTitle(f"FusionHDR v1.2 (zones non saturées) — v{VERSION}")
+        self.setWindowTitle(f"FusionHDR — zones non saturées — v{VERSION}")
         self.setMinimumSize(1000, 660)
         self.setStyleSheet(DARK_SS)
 
         # items : liste de dict {path, exptime, datamax, shape}
         self._items: list[dict] = []
         self._result: Optional[np.ndarray] = None
+        self._result_exptime: Optional[float] = None
         self._worker: Optional[HDRWorker] = None
         self._pixitem = None
         # Dossier par défaut = dossier de travail de Siril, mémorisé/modifiable.
         self._last_dir = os.getcwd()
 
         self._build_ui()
+        self._on_mode_changed(self.cmb_mode.currentIndex())
+        # Comme SirilJ Align : la séquence ouverte dans Siril est l'entrée par
+        # défaut. Différé pour que la fenêtre s'affiche avant la lecture.
+        QTimer.singleShot(150, lambda: self._load_current_sequence(announce=False,
+                                                                   auto=True))
 
     # =========================================================================
     def _build_ui(self):
@@ -1076,8 +1113,16 @@ class FusionHDRWindow(QMainWindow):
         h.setSpacing(8)
 
         # ── Panneau gauche ───────────────────────────────────────────────────
-        left = QWidget(); left.setFixedWidth(300)
-        lv = QVBoxLayout(left); lv.setContentsMargins(0, 0, 0, 0); lv.setSpacing(6)
+        # Les réglages défilent ; les boutons d'action restent hors de la zone
+        # défilante, donc toujours atteignables même sur un petit écran (le
+        # panneau complet demandait 869 px de haut, sans défilement).
+        left = QWidget(); left.setFixedWidth(330)
+        ov = QVBoxLayout(left); ov.setContentsMargins(0, 0, 0, 0); ov.setSpacing(6)
+        scroll = QScrollArea(); scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        inner = QWidget()
+        lv = QVBoxLayout(inner); lv.setContentsMargins(0, 0, 6, 0); lv.setSpacing(6)
 
         grp = QGroupBox("Poses (déjà alignées, linéaires)")
         gv = QVBoxLayout(grp)
@@ -1090,6 +1135,11 @@ class FusionHDRWindow(QMainWindow):
         self.table.setMaximumHeight(190)
         self.table.itemChanged.connect(self._on_item_edited)
         gv.addWidget(self.table)
+        b_cur = QPushButton("⟳ Séquence Siril courante")
+        b_cur.setToolTip("Charge les images de la séquence actuellement ouverte dans "
+                         "Siril (fait automatiquement au lancement).")
+        b_cur.clicked.connect(lambda: self._load_current_sequence(announce=True))
+        gv.addWidget(b_cur)
         add_row = QHBoxLayout()
         add_row.addWidget(QLabel("Ajouter :"))
         for txt, fn in (("FITS", self._add_files), ("Séquence", self._add_sequence),
@@ -1120,6 +1170,7 @@ class FusionHDRWindow(QMainWindow):
                                 "Variance minimale (MLE)",
                                 "Zones non saturées (spatial)"])
         self.cmb_mode.setCurrentIndex(4)          # v1.2 : zones par défaut
+        self.cmb_mode.currentIndexChanged.connect(self._on_mode_changed)
         self.cmb_mode.setToolTip(
             "Zones non saturées : masque dur de saturation par pose, étendu\n"
             "d'une marge (la saturation contamine son voisinage), fondu SPATIAL\n"
@@ -1141,18 +1192,20 @@ class FusionHDRWindow(QMainWindow):
         self.spn_feather.setRange(0.0, 0.5); self.spn_feather.setSingleStep(0.02)
         self.spn_feather.setDecimals(2); self.spn_feather.setValue(0.20)
         g2.addWidget(self.spn_feather, 3, 1)
-        g2.addWidget(QLabel("Marge zone saturée (px) :"), 4, 0)
+        self.grp_zone = QGroupBox("Zones non saturées")
+        gz = QGridLayout(self.grp_zone)
+        gz.addWidget(QLabel("Marge zone saturée (px) :"), 0, 0)
         self.spn_margin = QSpinBox()
         self.spn_margin.setRange(0, 500); self.spn_margin.setValue(20)
         self.spn_margin.setToolTip("Mode Zones : exclusion étendue de N px autour de "
                                    "chaque zone saturée (bavure, halo, non-linéarité).")
-        g2.addWidget(self.spn_margin, 4, 1)
-        g2.addWidget(QLabel("Fondu spatial (px) :"), 5, 0)
+        gz.addWidget(self.spn_margin, 0, 1)
+        gz.addWidget(QLabel("Fondu spatial (px) :"), 1, 0)
         self.spn_sfeather = QSpinBox()
         self.spn_sfeather.setRange(1, 500); self.spn_sfeather.setValue(20)
         self.spn_sfeather.setToolTip("Mode Zones : rampe de poids sur la distance au "
                                      "masque (0 au bord de la marge → 1 à N px).")
-        g2.addWidget(self.spn_sfeather, 5, 1)
+        gz.addWidget(self.spn_sfeather, 1, 1)
         self.chk_prom = QCheckBox("Protubérances : superposition sans halo")
         self.chk_prom.setChecked(True)
         self.chk_prom.setToolTip(
@@ -1161,16 +1214,16 @@ class FusionHDRWindow(QMainWindow):
             "sans le halo) sont extraits, puis UNION (max) des N époques :\n"
             "toutes les protubérances apparaissent, aucun mélange de halos,\n"
             "plus de trous ni de demi-trous.")
-        g2.addWidget(self.chk_prom, 6, 0, 1, 2)
-        g2.addWidget(QLabel("   …union des N courtes :"), 7, 0)
+        gz.addWidget(self.chk_prom, 2, 0, 1, 2)
+        gz.addWidget(QLabel("   …union des N courtes :"), 3, 0)
         self.spn_promn = QSpinBox()
         self.spn_promn.setRange(1, 5); self.spn_promn.setValue(3)
         self.spn_promn.setToolTip(
             "Nombre de poses courtes dont les protubérances sont superposées.\n"
             "3 = couvre plusieurs époques (protubérances des deux bords).\n"
             "L'union (max) n'érode rien, contrairement à une médiane.")
-        g2.addWidget(self.spn_promn, 7, 1)
-        g2.addWidget(QLabel("   …hauteur (× rayon Lune) :"), 8, 0)
+        gz.addWidget(self.spn_promn, 3, 1)
+        gz.addWidget(QLabel("   …hauteur (× rayon Lune) :"), 4, 0)
         self.spn_promh = QDoubleSpinBox()
         self.spn_promh.setRange(0.02, 1.00); self.spn_promh.setSingleStep(0.05)
         self.spn_promh.setDecimals(2); self.spn_promh.setValue(0.15)
@@ -1181,7 +1234,7 @@ class FusionHDRWindow(QMainWindow):
             "ATTENTION : au-delà de ~0,3 la bande capte les streamers de la\n"
             "couronne (eux aussi des excès azimutaux) et rehausse toute la\n"
             "couronne interne au lieu des seules protubérances.")
-        g2.addWidget(self.spn_promh, 8, 1)
+        gz.addWidget(self.spn_promh, 4, 1)
         self.chk_limb = QCheckBox("Limbe mono-pose (rarement utile)")
         self.chk_limb.setChecked(False)
         self.chk_limb.setToolTip(
@@ -1189,8 +1242,8 @@ class FusionHDRWindow(QMainWindow):
             "seule. C'est une zone à règle différente : sa frontière peut se\n"
             "voir comme un cercle. Le masque lunaire continu rend cette option\n"
             "inutile dans la plupart des cas — ne l'activez qu'en dernier recours.")
-        g2.addWidget(self.chk_limb, 9, 0, 1, 2)
-        g2.addWidget(QLabel("Coude hautes lumières :"), 10, 0)
+        gz.addWidget(self.chk_limb, 5, 0, 1, 2)
+        g2.addWidget(QLabel("Coude hautes lumières :"), 4, 0)
         self.spn_knee = QDoubleSpinBox()
         self.spn_knee.setRange(0.50, 1.0); self.spn_knee.setSingleStep(0.05)
         self.spn_knee.setDecimals(2); self.spn_knee.setValue(0.85)
@@ -1199,8 +1252,12 @@ class FusionHDRWindow(QMainWindow):
             "au-dessus (jamais d'écrêtage) → le cœur garde son modelé.\n"
             "Plus bas = cœur plus protégé. 1,00 = écrêtage dur (ancien\n"
             "comportement). Sans effet en mode Mertens.")
-        g2.addWidget(self.spn_knee, 10, 1)
+        g2.addWidget(self.spn_knee, 4, 1)
         lv.addWidget(grp2)
+        # les deux sous-réglages n'ont de sens que si la superposition est active
+        self.chk_prom.toggled.connect(
+            lambda on: (self.spn_promn.setEnabled(on), self.spn_promh.setEnabled(on)))
+        lv.addWidget(self.grp_zone)
 
         grp3 = QGroupBox("Options")
         g3 = QGridLayout(grp3)
@@ -1227,14 +1284,19 @@ class FusionHDRWindow(QMainWindow):
         lv.addWidget(grp3)
 
         lv.addStretch()
+        scroll.setWidget(inner)
+        ov.addWidget(scroll, 1)
         self.btn_merge = QPushButton("▶  Fusionner")
         self.btn_merge.setObjectName("BtnGo")
         self.btn_merge.clicked.connect(self._merge)
-        lv.addWidget(self.btn_merge)
+        ov.addWidget(self.btn_merge)
+        self.btn_abort = QPushButton("⏹  Arrêter"); self.btn_abort.setEnabled(False)
+        self.btn_abort.clicked.connect(self._abort)
+        ov.addWidget(self.btn_abort)
         self.btn_save = QPushButton("Enregistrer + charger dans Siril")
         self.btn_save.setEnabled(False)
         self.btn_save.clicked.connect(self._save_load)
-        lv.addWidget(self.btn_save)
+        ov.addWidget(self.btn_save)
         h.addWidget(left)
 
         # ── Panneau droit ────────────────────────────────────────────────────
@@ -1254,13 +1316,62 @@ class FusionHDRWindow(QMainWindow):
 
         self.statusBar().showMessage("Ajouter les poses (déjà alignées) à fusionner.")
 
+    def _on_mode_changed(self, idx):
+        """N'affiche que les réglages qui agissent dans le mode choisi.
+
+        Le groupe « Zones non saturées » n'existe que pour ce mode. Mertens,
+        lui, ignore temps de pose, seuil, coude, fond et calibration : ces
+        réglages y sont grisés plutôt que laissés actifs sans effet."""
+        is_mertens = idx == 2
+        self.grp_zone.setVisible(idx == 4)
+        for w in (self.spn_sat, self.spn_feather, self.spn_knee,
+                  self.chk_bg, self.chk_norm, self.chk_xcal):
+            w.setEnabled(not is_mertens)
+        self.spn_bg.setEnabled(not is_mertens and self.chk_bg.isChecked())
+
     # =========================================================================
     #  Gestion des poses
     # =========================================================================
+    def _load_current_sequence(self, announce=True, auto=False):
+        """Remplace la liste par les images de la séquence ouverte dans Siril."""
+        try:
+            seq = self.siril.get_seq()
+        except Exception:
+            seq = None
+        name = getattr(seq, "seqname", None) if seq is not None else None
+        if not name:
+            if announce:
+                self._log("Aucune séquence Siril courante — utilisez « Ajouter ».")
+            return False
+        try:
+            files = sorted((str(p) for p in Path(os.getcwd()).iterdir()
+                            if p.is_file() and p.suffix.lower() in FITS_EXT
+                            and p.stem.startswith(name)), key=natural_key)
+        except OSError:
+            files = []
+        if not files:
+            if announce:
+                self._log(f"Aucun FITS «{name}*» dans le dossier de Siril "
+                          "(séquence mono-fichier FITSEQ/SER ?).")
+            return False
+        if auto and len(files) > AUTOLOAD_MAX:
+            self._log(f"Séquence Siril «{name}» : {len(files)} images — non chargée "
+                      f"d'office (plus de {AUTOLOAD_MAX}). « ⟳ Séquence Siril "
+                      "courante » pour la charger quand même.")
+            return False
+        self._items.clear()
+        self._log(f"Séquence Siril «{name}» : {len(files)} image(s).")
+        self._add_paths(files)
+        return True
+
     def _add_paths(self, paths):
         added = 0
         stacked = []
-        for p in paths:
+        for k, p in enumerate(paths, start=1):
+            # chaque pose est lue en entier (pour son maximum) : on garde
+            # l'interface vivante pendant ce temps
+            self.statusBar().showMessage(f"Lecture {k}/{len(paths)} — {Path(p).name}")
+            QApplication.processEvents()
             try:
                 data, hdr = load_fits(p)
                 exp = get_exptime(hdr) or 0.0
@@ -1305,9 +1416,8 @@ class FusionHDRWindow(QMainWindow):
         if not d:
             return
         self._last_dir = d
-        exts = {".fit", ".fits", ".fts"}
         files = [str(f) for f in Path(d).iterdir()
-                 if f.is_file() and f.suffix.lower() in exts]
+                 if f.is_file() and f.suffix.lower() in FITS_EXT]
         if files:
             self._add_paths(sorted(files))
         else:
@@ -1316,7 +1426,6 @@ class FusionHDRWindow(QMainWindow):
     def _add_sequence(self):
         """Charge toutes les images d'une séquence Siril (.seq) : lit le nom de
         base puis ajoute les FITS individuels correspondants (ex. aligned_.seq)."""
-        import re
         f, _ = QFileDialog.getOpenFileName(self, "Séquence Siril", self._last_dir,
                                            "Séquence Siril (*.seq)")
         if not f:
@@ -1333,9 +1442,8 @@ class FusionHDRWindow(QMainWindow):
             self._log(f"✗ Lecture .seq : {e}"); return
         if not seqname:
             self._log("Nom de séquence introuvable dans le .seq."); return
-        exts = {".fit", ".fits", ".fts"}
         files = sorted(str(p) for p in Path(f).parent.iterdir()
-                       if p.is_file() and p.suffix.lower() in exts
+                       if p.is_file() and p.suffix.lower() in FITS_EXT
                        and p.stem.startswith(seqname))
         if files:
             self._add_paths(files)
@@ -1477,20 +1585,34 @@ class FusionHDRWindow(QMainWindow):
         }
         self.btn_merge.setEnabled(False)
         self.btn_save.setEnabled(False)
+        self.btn_abort.setEnabled(True)
         self.prog.setValue(0)
         self._log(f"━━ Fusion ({self.cmb_mode.currentText()}, "
                   f"échelle {params['fs']:.4g}) sur {len(self._items)} poses")
         self._worker = HDRWorker(params)
         self._worker.progress.connect(lambda p, m: (self.prog.setValue(p), self._log(m)))
         self._worker.done.connect(self._on_done)
-        self._worker.error.connect(lambda e: (self._log(f"✗ {e}"),
-                                              self.btn_merge.setEnabled(True)))
+        self._worker.error.connect(lambda e: self._log(f"✗ {e}"))
+        # `finished` part dans tous les cas (fin, erreur, arrêt) : c'est lui
+        # qui rend la main, sinon un arrêt laisserait « Fusionner » grisé.
+        self._worker.finished.connect(self._on_worker_finished)
         self._worker.start()
+
+    def _abort(self):
+        if self._worker and self._worker.isRunning():
+            self._worker.abort()
+            self.btn_abort.setEnabled(False)
+            self._log("⏹ Arrêt demandé — fin de la pose en cours…")
+
+    def _on_worker_finished(self):
+        self.btn_merge.setEnabled(True)
+        self.btn_abort.setEnabled(False)
+        if self._worker is not None and getattr(self._worker, "_abort", False):
+            self._log("⏹ Fusion interrompue.")
 
     def _on_done(self, result, out_exptime=None):
         self._result = result
         self._result_exptime = out_exptime
-        self.btn_merge.setEnabled(True)
         self.btn_save.setEnabled(True)
         disp = autostretch_display(result)
         pm = to_pixmap(disp)
@@ -1517,10 +1639,9 @@ class FusionHDRWindow(QMainWindow):
         if not f:
             return
         try:
-            save_fits(self._result, f,
-                      exptime=getattr(self, '_result_exptime', None),
+            save_fits(self._result, f, exptime=self._result_exptime,
                       note='FusionHDR : combinaison a vitesse unique'
-                           if getattr(self, '_result_exptime', None) else None)
+                           if self._result_exptime else None)
             self._log(f"✓ Enregistré : {f}")
             stem = str(Path(f).with_suffix(""))
             try:
@@ -1543,7 +1664,11 @@ class FusionHDRWindow(QMainWindow):
 
     # =========================================================================
     def _log(self, msg: str):
-        self.log.append(msg)
+        # même présentation que SirilJ Align : texte échappé (un nom de fichier
+        # contenant « & » ou « < » ne casse plus l'affichage), alertes en gras
+        weight = "bold" if msg.lstrip().startswith(("⚠", "✗")) else "normal"
+        self.log.append(f'<div style="white-space:pre-wrap; font-weight:{weight}">'
+                        f'{html.escape(msg)}</div>')
         self.log.ensureCursorVisible()
         self.statusBar().showMessage(msg)
 
