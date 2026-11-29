@@ -42,7 +42,6 @@ Sortie : FITS 32 bits linéaire, à finir au GHS dans Siril.
 
 import sys
 import os
-import re
 import tempfile
 
 try:
@@ -55,7 +54,6 @@ s.ensure_installed("numpy", "astropy", "scipy", "PyQt6")
 
 import numpy as np
 from pathlib import Path
-from typing import Optional
 
 from astropy.io import fits
 from scipy.ndimage import (gaussian_filter, gaussian_filter1d, label,
@@ -65,7 +63,7 @@ from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
     QLabel, QPushButton, QCheckBox, QSpinBox, QDoubleSpinBox, QProgressBar,
     QTextEdit, QFileDialog, QGroupBox, QGraphicsView, QGraphicsScene,
-    QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView
+    QScrollArea, QFrame, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView
 )
 from PyQt6.QtCore import Qt, QThread, pyqtSignal, QTimer
 from PyQt6.QtGui import QImage, QPixmap, QPainter, QColor, QPen
@@ -103,7 +101,20 @@ QTableWidget::item:selected { background:#3a5f3a; }
 QHeaderView::section { background:#333; color:#aaa; padding:3px; border:1px solid #444; }
 QScrollBar:vertical   { background:#2b2b2b; width:10px; }
 QScrollBar::handle:vertical { background:#555; border-radius:5px; }
+QScrollArea        { border:none; }
 """
+
+
+def table_height_for(table, n_rows):
+    """Hauteur d'une table montrant `n_rows` lignes pleines, en-tête et cadre compris.
+
+    Calculée sur les métriques réelles du widget, jamais fixée en pixels : la
+    hauteur d'une ligne suit la police et la densité d'affichage du système,
+    donc une constante juste sur un écran serait fausse sur un autre.
+    """
+    rh = table.verticalHeader().defaultSectionSize()
+    hh = table.horizontalHeader().sizeHint().height()
+    return hh + n_rows * rh + 2 * table.frameWidth()
 
 FITS_EXT = {".fit", ".fits", ".fts"}
 
@@ -927,8 +938,17 @@ class CompositeWindow(QMainWindow):
         central = QWidget(); self.setCentralWidget(central)
         h = QHBoxLayout(central); h.setContentsMargins(6, 6, 6, 6); h.setSpacing(8)
 
+        # Le panneau réclame plus de 1100 px de haut : sans défilement, la
+        # moitié des réglages — et les boutons d'action — restaient hors écran.
+        # Les boutons sont placés HORS de la zone défilante, donc toujours
+        # atteignables.
         left = QWidget(); left.setFixedWidth(330)
-        lv = QVBoxLayout(left); lv.setContentsMargins(0, 0, 0, 0); lv.setSpacing(6)
+        ov = QVBoxLayout(left); ov.setContentsMargins(0, 0, 0, 0); ov.setSpacing(6)
+        scroll = QScrollArea(); scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        inner = QWidget()
+        lv = QVBoxLayout(inner); lv.setContentsMargins(0, 0, 6, 0); lv.setSpacing(6)
 
         # Base HDR
         grp_b = QGroupBox("Image de base (HDR fusionné)")
@@ -947,7 +967,6 @@ class CompositeWindow(QMainWindow):
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.table.setMaximumHeight(140)
         gp.addWidget(self.table)
         row = QHBoxLayout()
         row.addWidget(QLabel("Ajouter :"))
@@ -1110,12 +1129,14 @@ class CompositeWindow(QMainWindow):
         lv.addWidget(hint)
 
         lv.addStretch()
+        scroll.setWidget(inner)
+        ov.addWidget(scroll, 1)
         self.btn_go = QPushButton("▶  Composer"); self.btn_go.setObjectName("BtnGo")
         self.btn_go.clicked.connect(self._compose)
-        lv.addWidget(self.btn_go)
+        ov.addWidget(self.btn_go)
         self.btn_save = QPushButton("Enregistrer + charger dans Siril")
         self.btn_save.setEnabled(False); self.btn_save.clicked.connect(self._save_load)
-        lv.addWidget(self.btn_save)
+        ov.addWidget(self.btn_save)
         h.addWidget(left)
 
         right = QWidget()
@@ -1129,6 +1150,14 @@ class CompositeWindow(QMainWindow):
         self.log = QTextEdit(); self.log.setReadOnly(True); self.log.setFixedHeight(100)
         rv.addWidget(self.log)
         h.addWidget(right, stretch=1)
+
+        # Sans hauteur minimale, la table se réduisait à son minimum — 20 px,
+        # soit l'en-tête lui-même rogné — quel que soit le nombre de poses.
+        # Mesuré APRÈS rattachement à la fenêtre : tant que la table n'a pas de
+        # parent, elle n'hérite pas de la feuille de style et son en-tête se
+        # déclare 19 px au lieu de 25.
+        self.table.setMinimumHeight(table_height_for(self.table, 5))
+        self.table.setMaximumHeight(table_height_for(self.table, 10))
 
         self.statusBar().showMessage("Chargement…")
 
@@ -1367,6 +1396,8 @@ class CompositeWindow(QMainWindow):
         }
         self.btn_go.setEnabled(False)
         self.btn_save.setEnabled(False)
+        self._set_primary(self.btn_go, True)
+        self._set_primary(self.btn_save, False)
         self.prog.setValue(0)
         self._log("━━ Composition…")
         self._worker = ComposeWorker(params)
@@ -1376,11 +1407,28 @@ class CompositeWindow(QMainWindow):
                                               self.btn_go.setEnabled(True)))
         self._worker.start()
 
+    @staticmethod
+    def _set_primary(button, on):
+        """Met (ou retire) le vert d'action principale sur un bouton.
+
+        L'action qui compte se déplace : tant que rien n'est composé, c'est
+        « Composer » ; une fois le résultat affiché, c'est « Enregistrer »,
+        sans quoi une composition peut se perdre en fermant la fenêtre.
+
+        Qt ne réévalue pas la feuille de style quand le nom d'objet change :
+        il faut dépolir puis repolir.
+        """
+        button.setObjectName("BtnGo" if on else "")
+        button.style().unpolish(button)
+        button.style().polish(button)
+
     def _on_done(self, result, stars):
         self.result = result
         self._stars = list(stars)
         self.btn_go.setEnabled(True)
         self.btn_save.setEnabled(True)
+        self._set_primary(self.btn_go, False)
+        self._set_primary(self.btn_save, True)
         self._show(autostretch_display(result))
         self._log("✓ Composition prête (aperçu autostretch). Ajustez les niveaux "
                   "ou enregistrez, puis GHS dans Siril.")
