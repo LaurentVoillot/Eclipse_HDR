@@ -1,13 +1,13 @@
 ##############################################
 # EclipseHDR-4-Corona — détail tangentiel (ACHF)
 # Rehaussement de couronne solaire (éclipse)
-# Version 1.1.0 — variante expérimentale (basée sur Corona 3.0.0)
+# Version 1.1.0
 ##############################################
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# Le script original Corona.py reste inchangé — ceci est une variante à
-# part qui ajoute la méthode « Détail tangentiel » (ACHF simplifié).
+# Reprend les méthodes des versions antérieures (RHEF, FNRGF, MGN) et
+# ajoute « Détail tangentiel » (ACHF simplifié), méthode par défaut.
 #
 # Crédits
 # -------

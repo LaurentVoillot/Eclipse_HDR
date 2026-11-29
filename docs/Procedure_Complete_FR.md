@@ -465,9 +465,12 @@ Deux points de terrain :
 
 ## Notes et limites
 
-- **Les scripts en `_v1.1` / `_v1.2` sont des variantes expérimentales** conservées à côté
-  des originaux (`FusionHDR.py`, `Corona.py`), qui restent inchangés. Vous pouvez comparer
-  les deux sur les mêmes données.
+- **Les scripts sont numérotés dans l'ordre de la chaîne** (`EclipseHDR-1-` à
+  `EclipseHDR-5-`). Les versions antérieures (`FusionHDR.py`, `FusionHDR_v1.1.py`,
+  `Corona.py`) ont été retirées : leurs modes sont tous repris dans
+  `EclipseHDR-3-FusionHDR.py` et `EclipseHDR-4-Corona.py`, qui les proposent côte à côte
+  dans le même écran — vous pouvez donc toujours comparer les méthodes sur les mêmes
+  données, sans changer de script.
 - **EclipseHDR-5-Composite est encore en v0.1** — les niveaux sont à ajuster à l'œil, il n'y a pas de
   vérité radiométrique.
 - Une image ne peut pas révéler ce qui n'a pas été enregistré : si le cœur de la couronne

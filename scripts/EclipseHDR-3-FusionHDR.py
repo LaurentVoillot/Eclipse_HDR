@@ -1,13 +1,14 @@
 ##############################################
 # EclipseHDR-3-FusionHDR — zones non saturées (spatial)
 # Fusion HDR radiométrique de poses bracketées
-# Version 1.2.0 — variante expérimentale (basée sur v1.1)
+# Version 1.2.0
 ##############################################
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# FusionHDR.py et FusionHDR_v1.1.py restent inchangés — cette variante
-# ajoute le mode « Zones non saturées » (mis par défaut) :
+# Reprend tous les modes des versions antérieures (seuil, pondéré SNR,
+# Mertens, variance minimale MLE) et ajoute « Zones non saturées »,
+# qui est le mode par défaut :
 #   1. masque DUR de saturation par pose (valeur ≥ seuil % pleine échelle) ;
 #   2. masque ÉTENDU d'une marge (px) — la saturation contamine son
 #      voisinage : bavure, halo de diffusion, haut de plage non linéaire ;

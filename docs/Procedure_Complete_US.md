@@ -460,9 +460,11 @@ Field notes:
 
 ## Notes and limits
 
-- **Scripts suffixed `_v1.1` / `_v1.2` are experimental variants** kept alongside the
-  originals (`FusionHDR.py`, `Corona.py`), which are unchanged. You can compare both on the
-  same data.
+- **Scripts are numbered in chain order** (`EclipseHDR-1-` through `EclipseHDR-5-`). The
+  earlier versions (`FusionHDR.py`, `FusionHDR_v1.1.py`, `Corona.py`) have been removed:
+  every one of their modes is carried over into `EclipseHDR-3-FusionHDR.py` and
+  `EclipseHDR-4-Corona.py`, which offer them side by side in the same screen — so you can
+  still compare methods on the same data, without switching scripts.
 - **EclipseHDR-5-Composite is v0.1** — levels are set by eye, there is no radiometric truth.
 - An image cannot reveal what was never recorded: if the inner corona is already saturated
   even in your shortest exposure, no setting will recover it. Same for bites frozen into a
