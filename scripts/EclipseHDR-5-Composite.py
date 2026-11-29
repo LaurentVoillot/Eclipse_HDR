@@ -65,7 +65,7 @@ from PyQt6.QtWidgets import (
     QTextEdit, QFileDialog, QGroupBox, QGraphicsView, QGraphicsScene,
     QScrollArea, QFrame, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView
 )
-from PyQt6.QtCore import Qt, QThread, pyqtSignal, QTimer, QEvent
+from PyQt6.QtCore import Qt, QThread, pyqtSignal, QTimer
 from PyQt6.QtGui import QImage, QPixmap, QPainter, QColor, QPen
 
 VERSION = "0.1.0"
@@ -914,28 +914,29 @@ class CenterView(QGraphicsView):
 # ══════════════════════════════════════════════════════════════════════════════
 #  Fenêtre principale
 # ══════════════════════════════════════════════════════════════════════════════
-# ── Boutons de zoom, flottants au-dessus de l'aperçu ─────────────────────────
+# ── Boutons de zoom, à droite du journal ─────────────────────────────────────
 class ZoomBar(QWidget):
-    """Ajuster · 1:1 · zoom avant · zoom arrière, ancrés en bas à droite.
+    """Ajuster · 1:1 · zoom avant · zoom arrière, pour l'aperçu.
 
-    Posés DANS le viewport de la vue plutôt qu'en dessous : ils ne prennent
-    aucune hauteur au panneau, et restent au même endroit quelle que soit la
-    taille de la fenêtre. D'où le filtre d'événements, qui les repositionne à
-    chaque redimensionnement.
+    Placés À CÔTÉ du journal, et non flottants au-dessus de l'aperçu : dès
+    qu'on zoomait assez pour faire apparaître les barres de défilement de la
+    vue, celles-ci passaient par-dessus les boutons, qui devenaient
+    inatteignables dans le coin même où ils étaient ancrés.
 
-    Ils ne remplacent pas la molette ni le clic-glissé : ils les doublent,
-    pour qui préfère cliquer — et « Fit » comme « 1:1 » n'ont pas
-    d'équivalent à la souris.
+    Ils doublent la molette et le clic-glissé plutôt qu'ils ne les
+    remplacent — mais « Fit » et « 1:1 » n'ont, eux, pas d'équivalent à la
+    souris.
     """
 
     STEP = 1.25
+    BTN_W, BTN_H, GAP = 42, 24, 3
 
-    def __init__(self, view):
-        super().__init__(view.viewport())
+    def __init__(self, view, parent=None):
+        super().__init__(parent)
         self._view = view
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(3)
+        lay.setSpacing(self.GAP)
         for txt, tip, fn in (
                 ("Fit", "Ajuster l'image à la fenêtre", self.fit),
                 ("1:1", "Taille réelle : un pixel image = un pixel écran", self.actual),
@@ -943,26 +944,17 @@ class ZoomBar(QWidget):
                 ("\u2212", "Zoom arrière", lambda: self.zoom(1.0 / self.STEP))):
             b = QPushButton(txt, self)
             b.setObjectName("BtnZoom")
-            b.setFixedSize(40, 24)
+            b.setFixedSize(self.BTN_W, self.BTN_H)
             b.setToolTip(tip)
             b.setFocusPolicy(Qt.FocusPolicy.NoFocus)      # ne vole pas le clavier
-            b.setCursor(Qt.CursorShape.ArrowCursor)       # la vue impose une main
             b.clicked.connect(fn)
             lay.addWidget(b)
-        self.adjustSize()
-        view.viewport().installEventFilter(self)
-        self.reposition()
+        self.setFixedWidth(self.BTN_W)
 
-    def eventFilter(self, obj, ev):
-        if ev.type() == QEvent.Type.Resize:
-            self.reposition()
-        return False                                      # l'événement poursuit
-
-    def reposition(self):
-        vp = self._view.viewport()
-        self.move(max(0, vp.width() - self.width() - 10),
-                  max(0, vp.height() - self.height() - 10))
-        self.raise_()
+    @classmethod
+    def height_for_buttons(cls):
+        """Hauteur juste nécessaire aux quatre boutons — sert à caler le journal."""
+        return 4 * cls.BTN_H + 3 * cls.GAP
 
     def fit(self):
         sc = self._view.scene()
@@ -1213,13 +1205,19 @@ class CompositeWindow(QMainWindow):
         rv = QVBoxLayout(right); rv.setContentsMargins(0, 0, 0, 0); rv.setSpacing(4)
         self._scene = QGraphicsScene()
         self._view = CenterView(self._scene)
-        self._zoombar = ZoomBar(self._view)
         self._view.center_at.connect(self._on_center_at)
         self._view.radius_delta.connect(self._on_radius_delta)
         rv.addWidget(self._view, stretch=1)
         self.prog = QProgressBar(); rv.addWidget(self.prog)
-        self.log = QTextEdit(); self.log.setReadOnly(True); self.log.setFixedHeight(100)
-        rv.addWidget(self.log)
+        # Le journal laisse la place aux boutons de zoom, à sa droite, et prend
+        # exactement leur hauteur : la colonne ne dépasse ni ne flotte.
+        self._zoombar = ZoomBar(self._view)
+        log_row = QHBoxLayout(); log_row.setSpacing(4)
+        self.log = QTextEdit(); self.log.setReadOnly(True)
+        self.log.setFixedHeight(ZoomBar.height_for_buttons())
+        log_row.addWidget(self.log, 1)
+        log_row.addWidget(self._zoombar, 0, Qt.AlignmentFlag.AlignTop)
+        rv.addLayout(log_row)
         h.addWidget(right, stretch=1)
 
         # Cinq lignes, exactement : la table se réduisait à 20 px — son propre
