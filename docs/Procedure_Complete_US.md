@@ -289,43 +289,45 @@ error here propagates to everything downstream.
 
 **Tool: `Corona_v1.1.py`**
 
-Four methods. **MGN is the default**: it gives the best results on the author's data. The
-other three remain available, the choice depending on the signal-to-noise ratio of the
-outer field.
+Four methods. **Tangential detail is the default**: it gives the best results now that the
+centre is correct.
 
 | Method | Principle | When to use |
 |---|---|---|
-| **MGN** *(default)* | multi-scale local normalisation | **by default** — no centre, no mask to set |
-| **Tangential detail (ACHF)** | blur along circular arcs, subtracted → only **radial** structures emerge | noisy outer field — only amplifies what rises above the noise floor, and preserves the HDR tonality |
+| **Tangential detail (ACHF)** *(default)* | blur along circular arcs, subtracted → only **radial** structures emerge | **by default** — only amplifies what rises above the noise floor, and preserves the HDR tonality |
+| **MGN** | multi-scale local normalisation | fallback when the centre is unreliable: it does not use one |
 | **RHEF** | histogram equalisation per annulus, no settings | good SNR out to the edge |
 | **FNRGF** | (I − mean)/σ via azimuthal Fourier series | same, with an adjustable order |
 
-> **Field report.** An early trial found MGN too noisy and tangential detail the only
-> usable one; in practice, once the noise floor is set (*Réduction du bruit*, 2.0 by
-> default), **MGN renders best** — hence the change of default. RHEF and FNRGF remain
-> ones to avoid when the outer corona is buried in noise: equalisation then stretches it
-> to full contrast.
+> **Field report, and why it changed twice.** Tangential detail, RHEF and FNRGF are
+> **radial** methods: they start from the centre of the disc. For as long as that centre
+> had to be detected on an already-processed image, it was often wrong and their results
+> disappointing — MGN, being purely local, then looked best. Now that the circle is taken
+> from the header (phase 4), **tangential detail takes the lead again**. RHEF and FNRGF
+> remain ones to avoid when the outer corona is buried in noise: equalisation stretches it
+> to full contrast, correct centre or not.
 
-### Steps (MGN)
+### Steps (tangential detail)
 
 1. The HDR is already loaded in Siril → *⟳ Image Siril* (or *Fichier…* to open
    `hdr_merge.fit` directly).
-2. MGN is already selected. **Nothing to point at**: it uses neither centre nor radius, so
-   the *Centre* group stays hidden.
-3. Adjust *Échelles* (scales, Standard), *Contraste k* (0.7) and *Global ↔ détail h* (0.7)
-   as needed — see annex A5.
-4. *▶ Appliquer*, then *Enregistrer + charger dans Siril*.
+2. **Check the centre.** If it came from the header, the log says « Cercle lunaire lu dans
+   l'en-tête » and there is nothing to do. Otherwise *◎ Détecter le centre*, then check the
+   blue circle at the limb by zooming in — fix with click-drag (centre) and Shift+wheel
+   (radius). Too large a radius eats into the inner corona.
 
-### If you switch to a radial method (RHEF, FNRGF, tangential)
-
-The *Centre* group reappears and becomes essential:
-
-1. *◎ Détecter le centre* (Detect centre), then **check the blue circle at the limb** —
-   zoom in. Fix with click-drag (centre) and Shift+wheel (radius): too large a radius eats
-   into the inner corona.
-2. **Max corona radius** (*Rayon max couronne*): Ctrl+wheel until the dashed amber circle
+> This is what everything else rests on: a wrong centre quietly gives a mediocre result.
+> If the header carries no circle, redo phase 4 — and phase 3 if needed.
+3. **Max corona radius** (*Rayon max couronne*): Ctrl+wheel until the dashed amber circle
    just encloses the visible corona → noisy corners go black.
-3. For tangential detail: arc **8°**, strength **1.0–2.0**.
+4. Arc **8°**, strength **1.0–2.0**.
+5. *▶ Appliquer*, then *Enregistrer + charger dans Siril*.
+
+### If you switch to MGN
+
+The *Centre* group disappears: MGN is purely local, using neither centre nor radius. Set
+*Échelles* (scales, Standard), *Contraste k* (0.7) and *Global ↔ détail h* (0.7) — see
+annex A5.
 
 > 💡 Possible combination when SNR allows: **RHEF** (flatten) → save → reload →
 > **tangential detail** (sharpen) → GHS.
@@ -400,7 +402,7 @@ Field notes:
 | | Margin / spatial feather | 20 px / 20 px |
 | | Prominences (union N / height) | on, N = 3, 0.15 |
 | | Highlight knee | 0.85 |
-| Corona v1.1 | Method | **MGN** (default) — tangential arc 8°, strength 1–2 on a noisy field |
+| Corona v1.1 | Method | **Tangential detail** (default), arc 8°, strength 1–2 — MGN if the centre is doubtful |
 | | Highlight knee | 0.85 → 0.75 if the inner corona clips |
 | | Neutralise corona | 0.8 |
 | EclipseComposite | Prominence ring | **4 px**, saturation ×2, Hα 0.7 |

@@ -38,20 +38,24 @@ FNRGF — Fourier Normalizing Radial-Graded Filter (Druckmüllerová 2011)
     suit les streamers (pas de lobes sombres du NRGF simple). `ordre`
     faible = grandes structures (naturel) ; élevé = très aplati.
 
-MGN — Multi-Scale Gaussian Normalization (Morgan & Druckmüller 2014) [défaut]
+MGN — Multi-Scale Gaussian Normalization (Morgan & Druckmüller 2014)
     détail = arctan(k · (image − C_σ) / S_σ) moyenné sur plusieurs σ,
     mélangé à une tonalité globale (gamma) pondérée par h. Purement local,
     sans centre ni masque : rien à pointer, rien à régler pour démarrer.
-    Retenu par défaut sur retour de terrain — c'est lui qui donne les
-    meilleurs résultats sur les données de l'auteur.
+    C'est le repli naturel quand le centre n'est pas fiable.
 
-Détail tangentiel — ACHF simplifié (Druckmüller 2006) [nouveau en v1.1]
+Détail tangentiel — ACHF simplifié (Druckmüller 2006) [défaut]
     Masque flou calculé LE LONG des arcs de cercle (jamais en radial),
     soustrait de l'image : seules les structures RADIALES (streamers,
     jets, plumes polaires) ressortent, le gradient radial reste intact.
     Exploite la géométrie connue de la couronne — ce que les filtres
     statistiques ne font pas. Se combine bien : RHEF d'abord (aplatir),
     recharger le résultat, puis Détail tangentiel (affûter).
+
+    Retenu par défaut sur retour de terrain. Il exige un centre juste, ce
+    qui le rendait décevant tant qu'il fallait le détecter sur une image
+    déjà traitée ; depuis que le cercle est repris de l'en-tête (écrit par
+    SirilJ Align, transmis par FusionHDR), c'est lui qui rend le mieux.
 
 Entrée : l'image courante de Siril (typiquement le HDR de FusionHDR) ou
 un fichier FITS. Données supposées linéaires.
@@ -907,7 +911,7 @@ class CoronaWindow(QMainWindow):
         rv = QVBoxLayout(right); rv.setContentsMargins(0, 0, 0, 0); rv.setSpacing(4)
         self._scene = QGraphicsScene()
         self._view = CenterView(self._scene)
-        self._view.pick_enabled = False           # MGN par défaut : pas de centre
+        self._view.pick_enabled = True            # défaut radial : centre utilisé
         self._view.center_at.connect(self._on_center_at)
         self._view.radius_delta.connect(self._on_radius_delta)
         self._view.radius_max_delta.connect(self._on_radius_max_delta)
@@ -917,12 +921,13 @@ class CoronaWindow(QMainWindow):
         rv.addWidget(self.log)
         h.addWidget(right, stretch=1)
 
-        # MGN par défaut : c'est lui qui donne les meilleurs résultats sur les
-        # données de l'auteur. Posé ici, une fois tous les groupes construits —
-        # le signal currentIndexChanged déclenche alors _on_method_changed, qui
-        # affiche les réglages MGN, masque le groupe « Centre » et désactive le
-        # pointage, dont MGN n'a pas besoin.
-        self.cmb_method.setCurrentIndex(2)
+        # Détail tangentiel par défaut : c'est lui qui donne les meilleurs
+        # résultats, une fois le centre juste — et il l'est désormais, repris
+        # de l'en-tête plutôt que redétecté sur une image déjà traitée.
+        # Posé ici, une fois tous les groupes construits : le signal
+        # currentIndexChanged déclenche alors _on_method_changed, qui affiche
+        # les réglages du tangentiel et le groupe « Centre ».
+        self.cmb_method.setCurrentIndex(3)
 
         self.statusBar().showMessage("Chargement…")
 
