@@ -27,7 +27,7 @@ Corona — révèle la structure de la couronne solaire (streamers, jets,
 boucles). Quatre méthodes : trois filtres éprouvés (références sunkit-image /
 SunPy) et le détail tangentiel, propre à cette version :
 
-RHEF — Radial Histogram Equalizing Filter (Gilly & Cranmer 2025) [défaut]
+RHEF — Radial Histogram Equalizing Filter (Gilly & Cranmer 2025)
     Chaque pixel est remplacé par son rang en percentile DANS son anneau
     radial. Profil de sortie quasi uniforme, SANS réglage, sans fond gris
     ni lobes sombres. Idéal comme image à finir au GHS dans Siril.
@@ -38,10 +38,12 @@ FNRGF — Fourier Normalizing Radial-Graded Filter (Druckmüllerová 2011)
     suit les streamers (pas de lobes sombres du NRGF simple). `ordre`
     faible = grandes structures (naturel) ; élevé = très aplati.
 
-MGN — Multi-Scale Gaussian Normalization (Morgan & Druckmüller 2014)
+MGN — Multi-Scale Gaussian Normalization (Morgan & Druckmüller 2014) [défaut]
     détail = arctan(k · (image − C_σ) / S_σ) moyenné sur plusieurs σ,
     mélangé à une tonalité globale (gamma) pondérée par h. Purement local,
-    sans centre ni masque.
+    sans centre ni masque : rien à pointer, rien à régler pour démarrer.
+    Retenu par défaut sur retour de terrain — c'est lui qui donne les
+    meilleurs résultats sur les données de l'auteur.
 
 Détail tangentiel — ACHF simplifié (Druckmüller 2006) [nouveau en v1.1]
     Masque flou calculé LE LONG des arcs de cercle (jamais en radial),
@@ -888,7 +890,7 @@ class CoronaWindow(QMainWindow):
         rv = QVBoxLayout(right); rv.setContentsMargins(0, 0, 0, 0); rv.setSpacing(4)
         self._scene = QGraphicsScene()
         self._view = CenterView(self._scene)
-        self._view.pick_enabled = True            # RHEF (radial) par défaut
+        self._view.pick_enabled = False           # MGN par défaut : pas de centre
         self._view.center_at.connect(self._on_center_at)
         self._view.radius_delta.connect(self._on_radius_delta)
         self._view.radius_max_delta.connect(self._on_radius_max_delta)
@@ -897,6 +899,13 @@ class CoronaWindow(QMainWindow):
         self.log = QTextEdit(); self.log.setReadOnly(True); self.log.setFixedHeight(96)
         rv.addWidget(self.log)
         h.addWidget(right, stretch=1)
+
+        # MGN par défaut : c'est lui qui donne les meilleurs résultats sur les
+        # données de l'auteur. Posé ici, une fois tous les groupes construits —
+        # le signal currentIndexChanged déclenche alors _on_method_changed, qui
+        # affiche les réglages MGN, masque le groupe « Centre » et désactive le
+        # pointage, dont MGN n'a pas besoin.
+        self.cmb_method.setCurrentIndex(2)
 
         self.statusBar().showMessage("Chargement…")
 
