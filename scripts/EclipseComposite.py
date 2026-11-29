@@ -63,7 +63,7 @@ from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
     QLabel, QPushButton, QCheckBox, QSpinBox, QDoubleSpinBox, QProgressBar,
     QTextEdit, QFileDialog, QGroupBox, QGraphicsView, QGraphicsScene,
-    QScrollArea, QFrame, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView
+    QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView
 )
 from PyQt6.QtCore import Qt, QThread, pyqtSignal, QTimer
 from PyQt6.QtGui import QImage, QPixmap, QPainter, QColor, QPen
@@ -101,7 +101,6 @@ QTableWidget::item:selected { background:#3a5f3a; }
 QHeaderView::section { background:#333; color:#aaa; padding:3px; border:1px solid #444; }
 QScrollBar:vertical   { background:#2b2b2b; width:10px; }
 QScrollBar::handle:vertical { background:#555; border-radius:5px; }
-QScrollArea        { border:none; }
 """
 
 
@@ -938,17 +937,8 @@ class CompositeWindow(QMainWindow):
         central = QWidget(); self.setCentralWidget(central)
         h = QHBoxLayout(central); h.setContentsMargins(6, 6, 6, 6); h.setSpacing(8)
 
-        # Le panneau réclame plus de 1100 px de haut : sans défilement, la
-        # moitié des réglages — et les boutons d'action — restaient hors écran.
-        # Les boutons sont placés HORS de la zone défilante, donc toujours
-        # atteignables.
         left = QWidget(); left.setFixedWidth(330)
-        ov = QVBoxLayout(left); ov.setContentsMargins(0, 0, 0, 0); ov.setSpacing(6)
-        scroll = QScrollArea(); scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.Shape.NoFrame)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        inner = QWidget()
-        lv = QVBoxLayout(inner); lv.setContentsMargins(0, 0, 6, 0); lv.setSpacing(6)
+        lv = QVBoxLayout(left); lv.setContentsMargins(0, 0, 0, 0); lv.setSpacing(6)
 
         # Base HDR
         grp_b = QGroupBox("Image de base (HDR fusionné)")
@@ -1129,14 +1119,12 @@ class CompositeWindow(QMainWindow):
         lv.addWidget(hint)
 
         lv.addStretch()
-        scroll.setWidget(inner)
-        ov.addWidget(scroll, 1)
         self.btn_go = QPushButton("▶  Composer"); self.btn_go.setObjectName("BtnGo")
         self.btn_go.clicked.connect(self._compose)
-        ov.addWidget(self.btn_go)
+        lv.addWidget(self.btn_go)
         self.btn_save = QPushButton("Enregistrer + charger dans Siril")
         self.btn_save.setEnabled(False); self.btn_save.clicked.connect(self._save_load)
-        ov.addWidget(self.btn_save)
+        lv.addWidget(self.btn_save)
         h.addWidget(left)
 
         right = QWidget()
@@ -1151,13 +1139,13 @@ class CompositeWindow(QMainWindow):
         rv.addWidget(self.log)
         h.addWidget(right, stretch=1)
 
-        # Sans hauteur minimale, la table se réduisait à son minimum — 20 px,
-        # soit l'en-tête lui-même rogné — quel que soit le nombre de poses.
+        # Cinq lignes, exactement : la table se réduisait à 20 px — son propre
+        # en-tête rogné — et lui laisser enfler mangerait la place des autres
+        # groupes, que ce panneau affiche tous à la fois.
         # Mesuré APRÈS rattachement à la fenêtre : tant que la table n'a pas de
         # parent, elle n'hérite pas de la feuille de style et son en-tête se
         # déclare 19 px au lieu de 25.
-        self.table.setMinimumHeight(table_height_for(self.table, 5))
-        self.table.setMaximumHeight(table_height_for(self.table, 10))
+        self.table.setFixedHeight(table_height_for(self.table, 5))
 
         self.statusBar().showMessage("Chargement…")
 
