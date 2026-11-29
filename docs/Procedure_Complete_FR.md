@@ -44,6 +44,45 @@ flowchart TD
 | 6 | `EclipseComposite.py` *(option)* | + Lune, protubérances, étoiles |
 | 7 | Siril | SCNR, débruitage, GHS → image finale |
 
+### Un seul jeu de bracketing ? Commencez à la phase 3
+
+La procédure ci-dessus suppose que chaque vitesse a été **photographiée plusieurs fois**
+pendant la totalité — d'où le tri par vitesse (phase 1) puis un empilement par vitesse
+(phase 2).
+
+Si vous n'avez qu'**un seul jeu** — une rafale de poses, une par vitesse — les phases 1 et 2
+n'ont plus d'objet : il n'y a rien à trier en groupes d'une image, et rien à empiler. **Vos
+poses uniques sont déjà les masters.**
+
+| | Plusieurs jeux | **Un seul jeu** |
+|---|---|---|
+| 1 · Tri par vitesse | ConvertParVitesse | **conversion simple** (voir ci-dessous) |
+| 2 · Align ☾ + empilement par vitesse | obligatoire | **sautée** |
+| 3 · Co-alignement des masters | — | **commencez ici** |
+| 4 à 7 | inchangées | inchangées |
+
+**Conversion à faire avant la phase 3.** Placez tous les RAW dans un dossier, ouvrez-le
+comme répertoire de travail dans Siril, puis :
+
+```
+convert bracket -debayer
+```
+
+Vous obtenez `bracket_00001.fit …`, une image par vitesse, avec leur `EXPTIME` lu dans les
+EXIF — c'est tout ce dont la suite a besoin. (Ces FITS sortent en 16 bits même après
+`set32bits` : c'est normal, `convert` écrit toujours ainsi. Le 32 bits arrive à la
+phase 3, qui écrit du flottant.) Passez alors à la **phase 3**, en chargeant
+cette séquence dans SirilJ Align ☾ (*Ajouter → Séquence*).
+
+> **Ce que vous perdez, et qu'aucun réglage ne rattrape :** sans empilement, chaque niveau
+> reste une pose unique, donc beaucoup plus bruitée. La couronne externe en souffre le plus.
+> C'est le prix d'un seul jeu — à garder en tête pour la prochaine éclipse, où trois à cinq
+> images par palier changent tout (voir *Pour la prochaine éclipse*).
+
+> **En revanche, la phase 3 reste indispensable.** Entre la pose à 1/4000 s et celle à 2 s,
+> la monture a bougé et la Lune a avancé : sans co-alignement, la fusion HDR superposera des
+> images décalées.
+
 ---
 
 ## Phase 0 — Préparation
@@ -121,6 +160,9 @@ totalité/
 ## Phase 2 — Alignement et empilement, vitesse par vitesse
 
 **Outils : `SirilJ_Align.py` (mode ☾ Éclipse) puis `stack` de Siril**
+
+> **Un seul jeu de bracketing ?** Cette phase ne sert à rien — une seule image par vitesse
+> ne s'empile pas. Allez directement à la [phase 3](#phase-3--co-alignement-des-masters).
 
 ### Pourquoi aligner sur la Lune ici
 
@@ -211,6 +253,10 @@ Répétez pour chaque vitesse. Rassemblez les masters dans un dossier `masters/`
 ## Phase 3 — Co-alignement des masters
 
 **Outil : `SirilJ_Align.py` (mode ☾ Éclipse)**
+
+> Avec **un seul jeu de bracketing**, vos poses uniques tiennent lieu de masters : chargez
+> directement la séquence issue de la conversion (*Ajouter → Séquence*). Tout le reste de
+> cette phase est identique.
 
 Les masters de vitesses différentes ne sont pas cadrés pareil. Il faut les recaler entre
 eux — et le seul repère commun entre une pose « diamant » et une pose « couronne pleine »
