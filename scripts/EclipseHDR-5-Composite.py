@@ -1,5 +1,5 @@
 ##############################################
-# EclipseComposite — couches expérimentales
+# EclipseHDR-5-Composite — couches expérimentales
 # Lune (clair de Terre) · Protubérances · Étoiles
 # Version 0.1.0 — outil exploratoire
 ##############################################
@@ -17,7 +17,7 @@
 #   • Interface : PyQt6 / conventions VeraLux
 
 """
-EclipseComposite — ajoute au HDR fusionné trois couches optionnelles :
+EclipseHDR-5-Composite — ajoute au HDR fusionné trois couches optionnelles :
 
 ☾ Lune (clair de Terre)
     Empilement médian des N poses les PLUS LONGUES restreint au disque
@@ -185,7 +185,7 @@ def smoothstep(lo, hi, x):
     return t * t * (3.0 - 2.0 * t)
 
 
-# ── Détection du disque lunaire — détecteur ADAPTATIF (repris de SirilJ_Align)
+# ── Détection du disque lunaire — détecteur ADAPTATIF (repris de EclipseHDR-2-Align)
 #    Disque sombre enclos par la couronne → centroïde (le plus précis).
 #    Sinon (couronne faible dans une direction, le disque « fuit » vers le
 #    fond) → ajustement du limbe par RANSAC + Kåsa, qui n'exige qu'un ARC.
@@ -913,7 +913,7 @@ class CompositeWindow(QMainWindow):
     def __init__(self, siril):
         super().__init__()
         self.siril = siril
-        self.setWindowTitle(f"EclipseComposite — v{VERSION} (expérimental)")
+        self.setWindowTitle(f"EclipseHDR 5 · Composite — Lune, protubérances, étoiles — v{VERSION}")
         self.setMinimumSize(1100, 700)
         self.setStyleSheet(DARK_SS)
 
@@ -1233,7 +1233,7 @@ class CompositeWindow(QMainWindow):
             return
         d, src = None, ""
 
-        # 1) Cercle écrit par SirilJ Align dans l'en-tête des poses : c'est la
+        # 1) Cercle écrit par EclipseHDR-2-Align dans l'en-tête des poses : c'est la
         #    source la plus sûre, mesurée sur la donnée brute au moment du
         #    recalage. (Absent des fichiers alignés avant cette version.)
         for path, _e in self._items:
@@ -1438,7 +1438,7 @@ class CompositeWindow(QMainWindow):
                 except Exception:
                     pass
                 self.siril.cmd(f'load "{Path(f).with_suffix("")}"')
-                self.siril.log(f"EclipseComposite — chargé : {Path(f).name}")
+                self.siril.log(f"EclipseHDR-5-Composite — chargé : {Path(f).name}")
                 self._log("✓ Chargé dans Siril (32 bits).")
             except Exception:
                 self._log("✓ Enregistré (chargez-le manuellement).")

@@ -1,6 +1,6 @@
-# SirilJ Align — alignement Soleil & Éclipse
+# EclipseHDR-2-Align — alignement Soleil & Éclipse
 
-**Un seul outil, deux cibles.** Script Python pour Siril (`scripts/SirilJ_Align.py`, v1.0.0)
+**Un seul outil, deux cibles.** Script Python pour Siril (`scripts/EclipseHDR-2-Align.py`, v1.0.0)
 qui remplace et unifie deux outils antérieurs : l'alignement multi-points de la surface
 solaire et le recalage des poses d'éclipse sur la Lune.
 
@@ -147,9 +147,9 @@ référence **que** les images alignées, même si d'autres FITS traînent dans 
 ## Place dans la chaîne éclipse
 
 ```
-ConvertParVitesse  →  SirilJ Align ☾  →  stack (par vitesse)  →  masters
+EclipseHDR-1-Convert  →  Align ☾  →  stack (par vitesse)  →  masters
                           ↓
-                   SirilJ Align ☾  (co-alignement des masters)
+                   Align ☾  (co-alignement des masters)
                           ↓
                      FusionHDR  →  Corona  →  GHS
 ```

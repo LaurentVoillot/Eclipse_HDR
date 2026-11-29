@@ -1,5 +1,5 @@
 ##############################################
-# Corona v1.1 — détail tangentiel (ACHF)
+# EclipseHDR-4-Corona — détail tangentiel (ACHF)
 # Rehaussement de couronne solaire (éclipse)
 # Version 1.1.0 — variante expérimentale (basée sur Corona 3.0.0)
 ##############################################
@@ -55,7 +55,7 @@ Détail tangentiel — ACHF simplifié (Druckmüller 2006) [défaut]
     Retenu par défaut sur retour de terrain. Il exige un centre juste, ce
     qui le rendait décevant tant qu'il fallait le détecter sur une image
     déjà traitée ; depuis que le cercle est repris de l'en-tête (écrit par
-    SirilJ Align, transmis par FusionHDR), c'est lui qui rend le mieux.
+    EclipseHDR-2-Align, transmis par FusionHDR), c'est lui qui rend le mieux.
 
 Entrée : l'image courante de Siril (typiquement le HDR de FusionHDR) ou
 un fichier FITS. Données supposées linéaires.
@@ -493,7 +493,7 @@ class ImageLoadWorker(QThread):
         self.siril = siril
         self.path = path
         self.bitpix = None            # profondeur du FITS reçu (postérisation ?)
-        self.moon = None              # cercle lunaire inscrit par SirilJ Align
+        self.moon = None              # cercle lunaire inscrit par EclipseHDR-2-Align
 
     def run(self):
         tmp_path = None
@@ -508,7 +508,7 @@ class ImageLoadWorker(QThread):
             with fits.open(src) as hdul:
                 hdr = hdul[0].header
                 self.bitpix = int(hdr.get("BITPIX", -32))
-                # Cercle lunaire mesuré par SirilJ Align sur la donnée BRUTE,
+                # Cercle lunaire mesuré par EclipseHDR-2-Align sur la donnée BRUTE,
                 # puis transmis par FusionHDR. Bien plus sûr qu'une détection
                 # sur cette image-ci, déjà traitée. Siril préserve ces mots-clés
                 # au chargement/enregistrement : la voie « ⟳ Image Siril »
@@ -718,7 +718,7 @@ class CoronaWindow(QMainWindow):
     def __init__(self, siril):
         super().__init__()
         self.siril = siril
-        self.setWindowTitle(f"Corona — détail tangentiel — v{VERSION}")
+        self.setWindowTitle(f"EclipseHDR 4 · Corona — détail tangentiel — v{VERSION}")
         self.setMinimumSize(980, 660)
         self.setStyleSheet(DARK_SS)
 
@@ -767,7 +767,7 @@ class CoronaWindow(QMainWindow):
         gn = QGridLayout(self.grp_center)
         b_auto = QPushButton("◎ Détecter le centre")
         b_auto.setToolTip("Reprend d'abord le cercle inscrit dans l'en-tête par "
-                          "SirilJ Align (via FusionHDR) ; à défaut, le détecte "
+                          "EclipseHDR-2-Align (via FusionHDR) ; à défaut, le détecte "
                           "sur l'image.")
         b_auto.clicked.connect(
             lambda: self._center_from_header() or self._auto_center())
@@ -990,7 +990,7 @@ class CoronaWindow(QMainWindow):
         self._draw_overlay()
 
     def _center_from_header(self):
-        """Reprend le cercle inscrit dans l'en-tête par SirilJ Align. → True si pris.
+        """Reprend le cercle inscrit dans l'en-tête par EclipseHDR-2-Align. → True si pris.
 
         C'est la source la plus sûre : il a été mesuré sur la pose brute, au
         moment du recalage. La détection sur cette image-ci échoue souvent —
@@ -1010,7 +1010,7 @@ class CoronaWindow(QMainWindow):
         self.spn_lunar.setValue(int(round(r)))
         self.spn_lunar.blockSignals(False)
         self.lbl_center.setText(f"centre : ({self.cx:.0f}, {self.cy:.0f})  ·  en-tête")
-        self._log(f"✓ Cercle lunaire lu dans l'en-tête (SirilJ Align) : "
+        self._log(f"✓ Cercle lunaire lu dans l'en-tête (EclipseHDR-2-Align) : "
                   f"({self.cx:.0f}, {self.cy:.0f}), rayon {r:.0f} px. "
                   f"Aucune détection nécessaire.")
         self._draw_overlay()
@@ -1031,7 +1031,7 @@ class CoronaWindow(QMainWindow):
             self.cx, self.cy = self._W / 2.0, self._H / 2.0
             self._log("⚠ Disque non détecté — centre placé au milieu. "
                       "Ajustez au clic-glissé et Maj+molette, ou mieux : refaites "
-                      "passer le HDR par SirilJ Align ☾ puis FusionHDR, qui "
+                      "passer le HDR par Align ☾ puis FusionHDR, qui "
                       "inscrivent le cercle dans l'en-tête.")
         self.lbl_center.setText(f"centre : ({self.cx:.0f}, {self.cy:.0f})")
         self._draw_overlay()
@@ -1163,7 +1163,7 @@ class CoronaWindow(QMainWindow):
 
     # =========================================================================
     def _log(self, msg):
-        # même présentation que SirilJ Align : texte échappé, alertes en gras
+        # même présentation que EclipseHDR-2-Align : texte échappé, alertes en gras
         weight = "bold" if msg.lstrip().startswith(("⚠", "✗")) else "normal"
         self.log.append(f'<div style="white-space:pre-wrap; font-weight:{weight}">'
                         f'{html.escape(msg)}</div>')

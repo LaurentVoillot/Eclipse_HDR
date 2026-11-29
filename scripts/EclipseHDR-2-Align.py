@@ -1,6 +1,6 @@
 ##############################################
-# SirilJ — Align (Soleil & Éclipse)
-# Alignement unifié : surface solaire OU disque lunaire
+# EclipseHDR-2-Align — Éclipse (Lune) & Soleil (surface)
+# Alignement unifié : disque lunaire OU surface solaire
 # Version 1.0.0
 ##############################################
 #
@@ -19,7 +19,7 @@
 #   • Interface : PyQt6 / conventions VeraLux
 
 """
-SirilJ Align — un seul programme, deux cibles.
+EclipseHDR-2-Align — un seul programme, deux cibles.
 
   ☼ Soleil (surface, multi-points)
     Aligne la séquence courante de Siril (même exposition) sur la structure
@@ -170,7 +170,7 @@ def save_fits(data, hdr, path, moon=None):
 
     `moon` = (cx, cy, r) APRÈS recalage : écrit MOONX/MOONY/MOONR dans
     l'en-tête. Le cercle voyage ainsi avec la donnée, mesuré sur l'image brute
-    au moment du recalage. EclipseComposite les relit sur les poses alignées.
+    au moment du recalage. EclipseHDR-5-Composite les relit sur les poses alignées.
     (FusionHDR ne les recopie pas dans le HDR et Corona redétecte le disque :
     la chaîne s'arrête donc aux poses alignées.)"""
     out = np.asarray(data, dtype=np.float32)
@@ -178,9 +178,9 @@ def save_fits(data, hdr, path, moon=None):
     for kw in ("BZERO", "BSCALE", "BLANK", "DATAMAX", "DATAMIN"):
         h.remove(kw, ignore_missing=True)
     if moon is not None:
-        h["MOONX"] = (float(moon[0]), "px, centre Lune (SirilJ Align)")
-        h["MOONY"] = (float(moon[1]), "px, centre Lune (SirilJ Align)")
-        h["MOONR"] = (float(moon[2]), "px, rayon Lune (SirilJ Align)")
+        h["MOONX"] = (float(moon[0]), "px, centre Lune (EclipseHDR-2-Align)")
+        h["MOONY"] = (float(moon[1]), "px, centre Lune (EclipseHDR-2-Align)")
+        h["MOONR"] = (float(moon[2]), "px, rayon Lune (EclipseHDR-2-Align)")
     fits.PrimaryHDU(out, header=h).writeto(path, overwrite=True)
 
 def fits_full_scale(path, dmax):
@@ -1116,11 +1116,11 @@ class AlignWindow(QMainWindow):
     def __init__(self, siril):
         super().__init__()
         self.siril = siril
-        self.setWindowTitle(f"SirilJ Align — Soleil & Éclipse — v{VERSION}")
+        self.setWindowTitle(f"EclipseHDR 2 · Align — Éclipse (Lune) & Soleil — v{VERSION}")
         self.setMinimumSize(1080, 690)
         self.setStyleSheet(DARK_SS)
 
-        self.mode = "sun"
+        self.mode = "moon"
         self._last_dir = os.getcwd()
         self._H = self._W = 0
         self._pixitem = None
@@ -1142,6 +1142,12 @@ class AlignWindow(QMainWindow):
 
         self._build_ui()
         self._refresh_sequence()
+        # ☾ Éclipse par défaut : c'est l'usage de cette chaîne, et le script
+        # y sert deux fois (empilement par vitesse, puis co-alignement des
+        # masters). Le mode ☼ Soleil reste à un clic. Posé après la
+        # construction : le signal currentIndexChanged fait le reste —
+        # bascule de page, activation du pointage, chargement de la séquence.
+        self.cmb_target.setCurrentIndex(1)
 
     # =========================================================================
     #  Construction de l'interface
@@ -1478,7 +1484,7 @@ class AlignWindow(QMainWindow):
         self.btn_pgo.setEnabled(False); self.prog.setValue(0)
         self._log(f"━━ Partialité : {len(params['files'])} image(s), "
                   f"{'Soleil ' if do_sun else ''}{'Lune' if do_moon else ''}")
-        siril_safe_log(self.siril, "SirilJ Align — time-lapses de partialité")
+        siril_safe_log(self.siril, "EclipseHDR-2-Align — time-lapses de partialité")
         self._partial_worker = PartialAlignWorker(params)
         self._partial_worker.progress.connect(
             lambda v, m: (self.prog.setValue(v), self._log(m)))
@@ -1650,7 +1656,7 @@ class AlignWindow(QMainWindow):
         self.btn_abort.setEnabled(True); self.prog.setValue(0)
         mode_txt = "multi-points" if params["local_on"] else "global seul"
         self._log(f"━━ Alignement {mode_txt} → {out_subdir}")
-        siril_safe_log(self.siril, f"SirilJ Align — alignement {mode_txt} (séquence : {base})")
+        siril_safe_log(self.siril, f"EclipseHDR-2-Align — alignement {mode_txt} (séquence : {base})")
         self._align_worker = MPAlignWorker(params)
         self._align_worker.progress.connect(lambda p, m: (self.prog.setValue(p), self._log(m)))
         self._align_worker.done.connect(self._on_sun_done)
@@ -2017,7 +2023,7 @@ class AlignWindow(QMainWindow):
         if len(scales) > 1:
             self._log("⚠ Formats mélangés (entiers et flottants) : chaque pose a été "
                       "ramenée à SA pleine échelle. Vérifiez que c'est voulu.")
-        siril_safe_log(self.siril, f"SirilJ Align — {n_ok}/{n} poses alignées sur la Lune.")
+        siril_safe_log(self.siril, f"EclipseHDR-2-Align — {n_ok}/{n} poses alignées sur la Lune.")
         if self.chk_seq.isChecked() and n_ok > 0:
             self._write_seq(out_dir, n_ok, list(getattr(w, "ok_indexes", [])))
 
@@ -2034,7 +2040,7 @@ class AlignWindow(QMainWindow):
         else:
             ref0 = max(0, min(self._ref_idx, n_ok - 1))
         try:
-            lines = ["#Siril sequence file. Généré par SirilJ Align.",
+            lines = ["#Siril sequence file. Généré par EclipseHDR-2-Align.",
                      f"S 'aligned_' 1 {n_ok} {n_ok} 5 {ref0} 1", f"L {layers}"]
             lines += [f"I {i} 1" for i in range(1, n_ok + 1)]
             (Path(out_dir) / "aligned_.seq").write_text("\n".join(lines) + "\n")

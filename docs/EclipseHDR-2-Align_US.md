@@ -1,6 +1,6 @@
-# SirilJ Align — Sun & Eclipse alignment
+# EclipseHDR-2-Align — Sun & Eclipse alignment
 
-**One tool, two targets.** A Python script for Siril (`scripts/SirilJ_Align.py`, v1.0.0)
+**One tool, two targets.** A Python script for Siril (`scripts/EclipseHDR-2-Align.py`, v1.0.0)
 that unifies and replaces two earlier tools: multi-point alignment of the solar surface,
 and registration of eclipse exposures on the Moon.
 
@@ -155,9 +155,9 @@ Two points that matter downstream:
 ## Place in the eclipse workflow
 
 ```
-ConvertParVitesse  →  SirilJ Align ☾  →  stack (per shutter speed)  →  masters
+EclipseHDR-1-Convert  →  Align ☾  →  stack (per shutter speed)  →  masters
                           ↓
-                   SirilJ Align ☾  (co-register the masters)
+                   Align ☾  (co-register the masters)
                           ↓
                      FusionHDR  →  Corona  →  GHS
 ```

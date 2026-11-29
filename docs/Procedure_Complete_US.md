@@ -26,23 +26,23 @@
 
 ```mermaid
 flowchart TD
-    A[Bracketed RAW] -->|ConvertParVitesse| B[FITS sorted by shutter speed<br/>1-4000/ 1-160/ 2s/]
-    B -->|SirilJ Align ☾ + stack med| C[1 master per speed]
-    C -->|SirilJ Align ☾| D[Co-registered masters]
+    A[Bracketed RAW] -->|EclipseHDR-1-Convert| B[FITS sorted by shutter speed<br/>1-4000/ 1-160/ 2s/]
+    B -->|Align ☾ + stack med| C[1 master per speed]
+    C -->|Align ☾| D[Co-registered masters]
     D -->|FusionHDR v1.2| E[Linear 32-bit HDR]
     E -->|Corona v1.1| F[Corona revealed]
-    F -->|EclipseComposite<br/>optional| G[Moon / star layers]
+    F -->|EclipseHDR-5-Composite<br/>optional| G[Moon / star layers]
     G -->|Siril: SCNR + GHS| H[Final image]
 ```
 
 | Phase | Tool | Input → Output |
 |---|---|---|
-| 1 | `ConvertParVitesse.py` | RAW → FITS sorted by speed |
-| 2 | `SirilJ_Align.py` (☾) + Siril `stack` | Sub-exposures → 1 master per speed |
-| 3 | `SirilJ_Align.py` (☾) | Masters → co-registered masters |
-| 4 | `FusionHDR_v1.2.py` | Masters → linear HDR |
-| 5 | `Corona_v1.1.py` | HDR → corona revealed |
-| 6 | `EclipseComposite.py` *(optional)* | + Moon, prominences, stars |
+| 1 | `EclipseHDR-1-Convert.py` | RAW → FITS sorted by speed |
+| 2 | `EclipseHDR-2-Align.py` (☾) + Siril `stack` | Sub-exposures → 1 master per speed |
+| 3 | `EclipseHDR-2-Align.py` (☾) | Masters → co-registered masters |
+| 4 | `EclipseHDR-3-FusionHDR.py` | Masters → linear HDR |
+| 5 | `EclipseHDR-4-Corona.py` | HDR → corona revealed |
+| 6 | `EclipseHDR-5-Composite.py` *(optional)* | + Moon, prominences, stars |
 | 7 | Siril | SCNR, denoise, GHS → final image |
 
 ### Only one bracket set? Skip the stacking
@@ -108,7 +108,7 @@ totality/
 
 ## Phase 1 — Conversion and sorting by shutter speed
 
-**Tool: `ConvertParVitesse.py`**
+**Tool: `EclipseHDR-1-Convert.py`**
 
 Each exposure level must be aligned and stacked **separately**. First step: split the
 frames by exposure time.
@@ -144,7 +144,7 @@ totality/
 
 ## Phase 2 — Alignment and stacking, speed by speed
 
-**Tools: `SirilJ_Align.py` (☾ Eclipse mode), then Siril's `stack`**
+**Tools: `EclipseHDR-2-Align.py` (☾ Eclipse mode), then Siril's `stack`**
 
 > **Only one bracket set?** A single frame per speed cannot be stacked: skip this phase and
 > go to [phase 3](#phase-3--co-registering-the-masters).
@@ -161,7 +161,7 @@ the information is destroyed.
 ### For each speed folder
 
 1. In Siril, open the folder's sequence (e.g. `1-160/`).
-2. Launch **`SirilJ_Align.py`** → mode **☾ Éclipse — Lune** (Eclipse — Moon).
+2. Launch **`EclipseHDR-2-Align.py`** → mode **☾ Éclipse — Lune** (Eclipse — Moon).
    The current sequence loads automatically.
 3. *↻ Détecter la Lune (toutes)* (Detect the Moon on all frames), then check the blue
    circles — especially on orange/red confidence rows. Fix by click-drag if needed.
@@ -234,7 +234,7 @@ Repeat for each speed. Gather the masters in a `masters/` folder.
 
 ## Phase 3 — Co-registering the masters
 
-**Tool: `SirilJ_Align.py` (☾ Eclipse mode)**
+**Tool: `EclipseHDR-2-Align.py` (☾ Eclipse mode)**
 
 > **Skipped phase 2?** Your converted frames serve as the masters. Phase 1 put one in each
 > speed folder: add them with *Ajouter → FITS*, folder by folder, or gather them into one
@@ -245,7 +245,7 @@ other — and the only feature common to a diamond-ring exposure and a full-coro
 is the **lunar disc** (Siril's usual correlation fails: the content differs too much from
 one level to the next).
 
-1. `SirilJ_Align.py` → **☾ Éclipse** mode.
+1. `EclipseHDR-2-Align.py` → **☾ Éclipse** mode.
 2. *Ajouter → FITS* (Add): select all the masters.
 3. *↻ Détecter la Lune (toutes)* — detection adapts automatically (centroid of the enclosed
    dark disc for bright exposures, RANSAC limb fit for the diamond ring).
@@ -262,7 +262,7 @@ which is exactly what FusionHDR needs. The lunar circle is also written to the h
 
 ## Phase 4 — HDR merge
 
-**Tool: `FusionHDR_v1.2.py`**
+**Tool: `EclipseHDR-3-FusionHDR.py`**
 
 1. *Ajouter → FITS* (or Folder): the co-registered masters. Exposure times are read from
    the headers — check the *Expo (s)* column.
@@ -317,7 +317,7 @@ error here propagates to everything downstream.
 
 ## Phase 5 — Revealing the corona
 
-**Tool: `Corona_v1.1.py`**
+**Tool: `EclipseHDR-4-Corona.py`**
 
 Four methods. **Tangential detail is the default**: it gives the best results now that the
 centre is correct.
@@ -366,7 +366,7 @@ annex A5.
 
 ## Phase 6 — Composite *(optional, experimental)*
 
-**Tool: `EclipseComposite.py`**
+**Tool: `EclipseHDR-5-Composite.py`**
 
 Adds layers taken from the aligned exposures on top of the HDR. This is an **avowedly
 aesthetic** composition, no longer radiometric.
@@ -422,7 +422,7 @@ Field notes:
 | Step | Setting | Value |
 |---|---|---|
 | Siril | Bit depth | **32-bit** (`set32bits`) |
-| ConvertParVitesse | Tolerance / demosaicing | 3 % / on |
+| EclipseHDR-1-Convert | Tolerance / demosaicing | 3 % / on |
 | Stacking (phase 2) | 2–3 frames | `med -nonorm -32b` |
 | | 4–6 frames | `rej p 0.2 0.1 -nonorm -32b` |
 | | 7+ frames | `rej w 3 3 -nonorm -32b` |
@@ -435,7 +435,7 @@ Field notes:
 | Corona v1.1 | Method | **Tangential detail** (default), arc 8°, strength 1–2 — MGN if the centre is doubtful |
 | | Highlight knee | 0.85 → 0.75 if the inner corona clips |
 | | Neutralise corona | 0.8 |
-| EclipseComposite | Prominence ring | **4 px**, saturation ×2, Hα 0.7 |
+| EclipseHDR-5-Composite | Prominence ring | **4 px**, saturation ×2, Hα 0.7 |
 | Siril | Stretch | GHS **luminance mode** |
 
 ---
@@ -448,13 +448,13 @@ Field notes:
 | **Steps / concentric levels** | exposures disagree (rounded EXIF, non-linear sensor, changing sky) | **Zones** mode, cross-calibration, margin 20 → 40 px |
 | **Terracing in the faint corona** | 16-bit chain | `set32bits` **before** stacking, then redo from phase 2 |
 | **Burnt-out core, no modelling** | hard clipping on output | **Knee** 0.85 → 0.70 |
-| **All-white image in Siril** | 16-bit masters saved as float > 1 | handled by SirilJ Align (division by a format constant: 65535 for 16-bit) |
+| **All-white image in Siril** | 16-bit masters saved as float > 1 | handled by EclipseHDR-2-Align (division by a format constant: 65535 for 16-bit) |
 | **Noisy corners after Corona** | equalising a field with no signal | **Max corona radius**, or tangential detail |
 | **"Marbled" look, grey background** | RHEF/FNRGF on a noise-dominated field | switch to **tangential detail** |
 | **Prominences vanish when stretching** | GHS crushes chrominance | GHS **luminance mode** + saturation ×2 in the composite |
 | **Yellow patches in the corona** | the neutralisation isolates them instead of removing them | fixed in v1.1 (absolute R/max(G,B) criterion); use *Rouge pur* 0.5 if any remain |
 | **Black disc that draws the eye** | radial methods force the disc to pure black | *Disque lunaire au niveau du fond* (on by default) in Corona |
-| **"Detect centre" finds nothing in Corona** | detection runs on an already-processed image, where a *max corona radius* leaves a perfect circle sharper than the limb | the circle now travels in the header (`MOONX`/`MOONY`/`MOONR`): SirilJ Align ☾ writes it, FusionHDR copies it into the HDR, Corona reads it. Redo phase 3 if the log says it is missing |
+| **"Detect centre" finds nothing in Corona** | detection runs on an already-processed image, where a *max corona radius* leaves a perfect circle sharper than the limb | the circle now travels in the header (`MOONX`/`MOONY`/`MOONR`): Align ☾ writes it, FusionHDR copies it into the HDR, Corona reads it. Redo phase 3 if the log says it is missing |
 
 ---
 
@@ -463,7 +463,7 @@ Field notes:
 - **Scripts suffixed `_v1.1` / `_v1.2` are experimental variants** kept alongside the
   originals (`FusionHDR.py`, `Corona.py`), which are unchanged. You can compare both on the
   same data.
-- **EclipseComposite is v0.1** — levels are set by eye, there is no radiometric truth.
+- **EclipseHDR-5-Composite is v0.1** — levels are set by eye, there is no radiometric truth.
 - An image cannot reveal what was never recorded: if the inner corona is already saturated
   even in your shortest exposure, no setting will recover it. Same for bites frozen into a
   master.
