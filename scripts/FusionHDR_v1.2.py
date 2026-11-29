@@ -1335,6 +1335,22 @@ class FusionHDRWindow(QMainWindow):
 
         self.statusBar().showMessage("Ajouter les poses (déjà alignées) à fusionner.")
 
+    @staticmethod
+    def _set_primary(button, on):
+        """Met (ou retire) le vert d'action principale sur un bouton.
+
+        L'action qui compte se déplace : tant que rien n'est fusionné, c'est
+        « Fusionner » ; une fois le résultat affiché, c'est « Enregistrer »,
+        sans quoi un HDR calculé peut se perdre en fermant la fenêtre.
+
+        Qt ne réévalue pas la feuille de style quand le nom d'objet change :
+        il faut dépolir puis repolir, comme pour les libellés de séquence de
+        SirilJ Align.
+        """
+        button.setObjectName("BtnGo" if on else "")
+        button.style().unpolish(button)
+        button.style().polish(button)
+
     def _on_mode_changed(self, idx):
         """N'affiche que les réglages qui agissent dans le mode choisi.
 
@@ -1604,6 +1620,8 @@ class FusionHDRWindow(QMainWindow):
         }
         self.btn_merge.setEnabled(False)
         self.btn_save.setEnabled(False)
+        self._set_primary(self.btn_merge, True)
+        self._set_primary(self.btn_save, False)
         self.btn_abort.setEnabled(True)
         self.prog.setValue(0)
         self._log(f"━━ Fusion ({self.cmb_mode.currentText()}, "
@@ -1633,6 +1651,8 @@ class FusionHDRWindow(QMainWindow):
         self._result = result
         self._result_exptime = out_exptime
         self.btn_save.setEnabled(True)
+        self._set_primary(self.btn_merge, False)
+        self._set_primary(self.btn_save, True)
         disp = autostretch_display(result)
         pm = to_pixmap(disp)
         if self._pixitem is None:
