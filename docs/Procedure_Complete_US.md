@@ -45,43 +45,28 @@ flowchart TD
 | 6 | `EclipseComposite.py` *(optional)* | + Moon, prominences, stars |
 | 7 | Siril | SCNR, denoise, GHS → final image |
 
-### Only one bracket set? Start at phase 3
+### Only one bracket set? Skip the stacking
 
-The procedure above assumes each shutter speed was **shot several times** during totality —
-hence sorting by speed (phase 1) then stacking per speed (phase 2).
+Phase 2 registers then stacks the exposures **of one and the same speed**. If you shot only
+one set — one frame per speed, without repeating the bracket through totality — there is
+nothing to stack: **skip phase 2** and go from phase 1 straight to
+[phase 3](#phase-3--co-registering-the-masters). Your converted frames serve as the masters.
 
-If you have only **one set** — a single burst, one frame per speed — phases 1 and 2 serve no
-purpose: there is nothing to sort into groups of one, and nothing to stack. **Your single
-frames already are the masters.**
-
-| | Several sets | **One set** |
+| Phase | Several sets per speed | **One set** |
 |---|---|---|
-| 1 · Sort by speed | ConvertParVitesse | **plain conversion** (see below) |
-| 2 · Align ☾ + stack per speed | required | **skipped** |
-| 3 · Co-register the masters | — | **start here** |
+| 1 · Conversion and sorting by speed | yes | yes |
+| 2 · Align ☾ + stack per speed | yes | **skipped** |
+| 3 · Co-registration | yes | yes — **resume here** |
 | 4 to 7 | unchanged | unchanged |
 
-**Conversion to do before phase 3.** Put all the RAW files in one folder, open it as Siril's
-working directory, then:
-
-```
-convert bracket -debayer
-```
-
-You get `bracket_00001.fit …`, one frame per speed, carrying the `EXPTIME` read from EXIF —
-all the rest of the chain needs. (Those FITS come out 16-bit even after `set32bits`: that
-is normal, `convert` always writes that way. 32-bit arrives at phase 3, which writes
-float.) Then go to **phase 3**, loading that sequence into
-SirilJ Align ☾ (*Ajouter → Séquence*).
+> **Phase 3 is not optional.** Between the 1/4000 s frame and the 2 s one, the mount has
+> moved and the Moon has advanced: without co-registration, the HDR merge would overlay
+> misaligned images.
 
 > **What you lose, and no setting recovers:** without stacking, each level stays a single
-> exposure, so far noisier. The outer corona suffers most. That is the price of a single
-> set — worth remembering for the next eclipse, where three to five frames per step change
-> everything (see *For the next eclipse*).
-
-> **Phase 3, however, remains essential.** Between the 1/4000 s frame and the 2 s one, the
-> mount has moved and the Moon has advanced: without co-registration, the HDR merge would
-> overlay misaligned images.
+> exposure, so far noisier — the outer corona suffers most. That is the price of a single
+> set; for the next eclipse, three to five frames per step change everything (see *For the
+> next eclipse*).
 
 ---
 
@@ -161,8 +146,8 @@ totality/
 
 **Tools: `SirilJ_Align.py` (☾ Eclipse mode), then Siril's `stack`**
 
-> **Only one bracket set?** This phase is pointless — a single frame per speed cannot be
-> stacked. Go straight to [phase 3](#phase-3--co-registering-the-masters).
+> **Only one bracket set?** A single frame per speed cannot be stacked: skip this phase and
+> go to [phase 3](#phase-3--co-registering-the-masters).
 
 ### Why align on the Moon here
 
@@ -251,9 +236,9 @@ Repeat for each speed. Gather the masters in a `masters/` folder.
 
 **Tool: `SirilJ_Align.py` (☾ Eclipse mode)**
 
-> With **a single bracket set**, your individual frames serve as the masters: load the
-> sequence from the conversion directly (*Ajouter → Séquence*). Everything else in this
-> phase is identical.
+> **Skipped phase 2?** Your converted frames serve as the masters. Phase 1 put one in each
+> speed folder: add them with *Ajouter → FITS*, folder by folder, or gather them into one
+> folder first and use *Ajouter → Dossier*. Everything else in this phase is identical.
 
 Masters from different speeds are not framed identically. They must be registered to each
 other — and the only feature common to a diamond-ring exposure and a full-corona exposure
