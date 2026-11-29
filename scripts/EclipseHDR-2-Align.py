@@ -66,7 +66,7 @@ from PyQt6.QtWidgets import (
     QGraphicsView, QGraphicsScene,
     QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView
 )
-from PyQt6.QtCore import Qt, QThread, pyqtSignal, QTimer
+from PyQt6.QtCore import Qt, QThread, pyqtSignal, QTimer, QEvent
 from PyQt6.QtGui import QImage, QPixmap, QPainter, QPen, QColor
 
 VERSION = "1.0.0"
@@ -112,6 +112,11 @@ QProgressBar::chunk { background:#2a6f2a; }
 QTextEdit          { background:#1a1a1a; border:1px solid #444; color:#b4b4b4;
                      font-family:monospace; font-size:10px; }
 QGraphicsView      { background:#111; border:1px solid #444; }
+QPushButton#BtnZoom { background:rgba(58,58,58,215); color:#d4d4d4;
+                      border:1px solid #6a6a6a; border-radius:3px;
+                      padding:0; font-size:11px; font-weight:bold; }
+QPushButton#BtnZoom:hover   { background:rgba(90,90,90,240); border-color:#8a8a8a; }
+QPushButton#BtnZoom:pressed { background:rgba(125,125,125,255); }
 QTableWidget       { background:#1e1e1e; gridline-color:#3a3a3a; color:#d4d4d4; }
 QTableWidget::item:selected { background:#3a5f3a; }
 QHeaderView::section { background:#333; color:#aaa; padding:3px; border:1px solid #444; }
@@ -1111,6 +1116,68 @@ class AlignView(QGraphicsView):
 # ══════════════════════════════════════════════════════════════════════════════
 #  Fenêtre principale — deux modes
 # ══════════════════════════════════════════════════════════════════════════════
+# ── Boutons de zoom, flottants au-dessus de l'aperçu ─────────────────────────
+class ZoomBar(QWidget):
+    """Ajuster · 1:1 · zoom avant · zoom arrière, ancrés en bas à droite.
+
+    Posés DANS le viewport de la vue plutôt qu'en dessous : ils ne prennent
+    aucune hauteur au panneau, et restent au même endroit quelle que soit la
+    taille de la fenêtre. D'où le filtre d'événements, qui les repositionne à
+    chaque redimensionnement.
+
+    Ils ne remplacent pas la molette ni le clic-glissé : ils les doublent,
+    pour qui préfère cliquer — et « Fit » comme « 1:1 » n'ont pas
+    d'équivalent à la souris.
+    """
+
+    STEP = 1.25
+
+    def __init__(self, view):
+        super().__init__(view.viewport())
+        self._view = view
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(3)
+        for txt, tip, fn in (
+                ("Fit", "Ajuster l'image à la fenêtre", self.fit),
+                ("1:1", "Taille réelle : un pixel image = un pixel écran", self.actual),
+                ("+", "Zoom avant", lambda: self.zoom(self.STEP)),
+                ("\u2212", "Zoom arrière", lambda: self.zoom(1.0 / self.STEP))):
+            b = QPushButton(txt, self)
+            b.setObjectName("BtnZoom")
+            b.setFixedSize(40, 24)
+            b.setToolTip(tip)
+            b.setFocusPolicy(Qt.FocusPolicy.NoFocus)      # ne vole pas le clavier
+            b.setCursor(Qt.CursorShape.ArrowCursor)       # la vue impose une main
+            b.clicked.connect(fn)
+            lay.addWidget(b)
+        self.adjustSize()
+        view.viewport().installEventFilter(self)
+        self.reposition()
+
+    def eventFilter(self, obj, ev):
+        if ev.type() == QEvent.Type.Resize:
+            self.reposition()
+        return False                                      # l'événement poursuit
+
+    def reposition(self):
+        vp = self._view.viewport()
+        self.move(max(0, vp.width() - self.width() - 10),
+                  max(0, vp.height() - self.height() - 10))
+        self.raise_()
+
+    def fit(self):
+        sc = self._view.scene()
+        if sc is not None and not sc.sceneRect().isEmpty():
+            self._view.fitInView(sc.sceneRect(), Qt.AspectRatioMode.KeepAspectRatio)
+
+    def actual(self):
+        self._view.resetTransform()
+
+    def zoom(self, f):
+        self._view.scale(f, f)
+
+
 class AlignWindow(QMainWindow):
 
     def __init__(self, siril):
@@ -1186,6 +1253,7 @@ class AlignWindow(QMainWindow):
         pv = QVBoxLayout(grp_prev)
         self._scene = QGraphicsScene()
         self._view = AlignView(self._scene)
+        self._zoombar = ZoomBar(self._view)
         self._view.setMinimumHeight(360)
         self._view.center_at.connect(self._on_center_at)
         self._view.radius_delta.connect(self._on_radius_delta)
