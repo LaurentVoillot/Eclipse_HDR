@@ -284,31 +284,43 @@ puis on prend l'**union** des N époques (aucune protubérance n'est érodée, a
 
 **Outil : `Corona_v1.1.py`**
 
-Quatre méthodes. **Le choix dépend du rapport signal/bruit de votre champ externe.**
+Quatre méthodes. **MGN est le défaut** : c'est lui qui donne les meilleurs résultats sur
+les données de l'auteur. Les trois autres restent disponibles, le choix dépendant du
+rapport signal/bruit du champ externe.
 
 | Méthode | Principe | Quand l'utiliser |
 |---|---|---|
-| **Détail tangentiel (ACHF)** | flou le long des arcs, soustrait → seules les structures **radiales** ressortent | **champ externe bruité** — n'amplifie que ce qui dépasse le plancher de bruit |
+| **MGN** *(défaut)* | normalisation locale multi-échelle | **par défaut** — ni centre ni masque à régler |
+| **Détail tangentiel (ACHF)** | flou le long des arcs, soustrait → seules les structures **radiales** ressortent | champ externe bruité — n'amplifie que ce qui dépasse le plancher de bruit, et préserve la tonalité du HDR |
 | **RHEF** | égalisation d'histogramme par anneau, sans réglage | champ à bon SNR, jusqu'au bord |
 | **FNRGF** | (I − moyenne)/σ par séries de Fourier azimutales | idem, avec un ordre réglable |
-| **MGN** | normalisation locale multi-échelle | sans centre ni masque |
 
-> **Retour de terrain :** sur des poses où la couronne externe est noyée dans le bruit,
-> RHEF et FNRGF **étirent ce bruit à plein contraste** (résultat inexploitable) et MGN
-> amplifie le grain. Dans ce cas, **le détail tangentiel est le seul exploitable** — il
-> préserve la tonalité du HDR (fond sombre) et part tel quel au GHS.
+> **Retour de terrain.** Un premier essai avait trouvé MGN trop bruité et le détail
+> tangentiel seul exploitable ; à l'usage, et une fois le plancher de bruit réglé
+> (*Réduction du bruit*, 2,0 par défaut), **c'est MGN qui rend le mieux** — d'où le
+> changement de défaut. RHEF et FNRGF restent à écarter quand la couronne externe est
+> noyée dans le bruit : l'égalisation l'étire alors à plein contraste.
 
-### Marche à suivre (détail tangentiel)
+### Marche à suivre (MGN)
 
 1. Le HDR est déjà chargé dans Siril → **⟳ Image Siril**
    (ou **Fichier…** pour ouvrir `hdr_merge.fit` directement).
-2. **◎ Détecter le centre**, puis **vérifiez le cercle bleu au limbe** — zoomez.
+2. MGN est déjà sélectionné. **Rien à pointer** : il n'utilise ni centre ni rayon, le
+   groupe *Centre* reste donc masqué.
+3. Ajustez au besoin **Échelles** (Standard), **Contraste k** (0,7) et **Global ↔ détail h**
+   (0,7) — voir l'annexe A5.
+4. **▶ Appliquer**, puis **Enregistrer + charger dans Siril**.
+
+### Si vous passez à une méthode radiale (RHEF, FNRGF, tangentiel)
+
+Le groupe *Centre* réapparaît et devient indispensable :
+
+1. **◎ Détecter le centre**, puis **vérifiez le cercle bleu au limbe** — zoomez.
    Corrigez au clic-glissé (centre) et Maj+molette (rayon) : un rayon trop grand mange
    la couronne interne.
-3. **Rayon max couronne** : Ctrl+molette jusqu'à ce que le cercle ambré pointillé englobe
+2. **Rayon max couronne** : Ctrl+molette jusqu'à ce que le cercle ambré pointillé englobe
    juste la couronne visible → les coins bruités passent en noir.
-4. Méthode **Détail tangentiel (ACHF)**, arc **8°**, force **1,0–2,0**.
-5. **▶ Appliquer**, puis **Enregistrer + charger dans Siril**.
+3. Pour le tangentiel : arc **8°**, force **1,0–2,0**.
 
 > 💡 Combinaison possible si le SNR le permet : **RHEF** (aplatir) → enregistrer → recharger
 > → **Détail tangentiel** (affûter) → GHS.
@@ -384,7 +396,7 @@ Deux points de terrain :
 | | Marge / fondu spatial | 20 px / 20 px |
 | | Protubérances (union N) | coché, N = 3 |
 | | Coude hautes lumières | 0,85 |
-| Corona v1.1 | Méthode (champ bruité) | Détail tangentiel, arc 8°, force 1–2 |
+| Corona v1.1 | Méthode | **MGN** (défaut) — tangentiel arc 8°, force 1–2 si champ bruité |
 | | Rayon max couronne | réglé au cercle ambré |
 | EclipseComposite | Anneau protubérances | **4 px**, saturation ×2 |
 | Siril | Étirement | GHS **mode luminance** |
@@ -567,10 +579,14 @@ radiométrie : une erreur ici se propage à tout le reste.
 
 | Méthode | Quand l'utiliser |
 |---|---|
+| **MGN** *(défaut)* | normalisation locale, sans centre ni masque — le meilleur rendu constaté |
+| **Détail tangentiel (ACHF)** | champ externe bruité — n'amplifie que ce qui dépasse le plancher de bruit, et préserve la tonalité du HDR |
 | **RHEF** | champ externe à bon SNR — sans aucun réglage |
 | **FNRGF** | idem, avec un ordre réglable |
-| **MGN** | normalisation locale, sans centre |
-| **Détail tangentiel (ACHF)** | **champ externe bruité** — n'amplifie que ce qui dépasse le plancher de bruit, et préserve la tonalité du HDR |
+
+> Le groupe **Centre** n'apparaît que pour RHEF, FNRGF et le tangentiel. MGN étant
+> purement local, il ne s'affiche pas en mode MGN — et le pointage à la souris y est
+> désactivé.
 
 ### Centre — méthodes radiales
 
