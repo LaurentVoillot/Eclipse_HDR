@@ -422,6 +422,7 @@ Field notes:
 | **Prominences vanish when stretching** | GHS crushes chrominance | GHS **luminance mode** + saturation ×2 in the composite |
 | **Yellow patches in the corona** | the neutralisation isolates them instead of removing them | fixed in v1.1 (absolute R/max(G,B) criterion); use *Rouge pur* 0.5 if any remain |
 | **Black disc that draws the eye** | radial methods force the disc to pure black | *Disque lunaire au niveau du fond* (on by default) in Corona |
+| **"Detect centre" finds nothing in Corona** | detection runs on an already-processed image, where a *max corona radius* leaves a perfect circle sharper than the limb | the circle now travels in the header (`MOONX`/`MOONY`/`MOONR`): SirilJ Align ☾ writes it, FusionHDR copies it into the HDR, Corona reads it. Redo phase 3 if the log says it is missing |
 
 ---
 

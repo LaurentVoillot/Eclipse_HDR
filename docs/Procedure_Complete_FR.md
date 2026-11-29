@@ -245,6 +245,14 @@ condition pour que FusionHDR lise les bons rapports.
 3. **▶ Fusionner**, puis **Enregistrer + charger dans Siril**
    (`hdr_merge.fit` dans le dossier de travail de Siril, chargé en 32 bits).
 
+> **Le cercle lunaire voyage avec l'image.** SirilJ Align ☾ l'inscrit dans l'en-tête de
+> chaque pose recalée (`MOONX`, `MOONY`, `MOONR`), FusionHDR le recopie dans le HDR, et
+> Corona comme EclipseComposite le reprennent tels quels — plus besoin de « Détecter le
+> centre ». Siril conserve ces mots-clés au chargement et à l'enregistrement, la voie
+> *⟳ Image Siril* les transmet donc aussi.
+> Le journal de FusionHDR le confirme ; s'il signale l'inverse, c'est que les poses
+> viennent d'un alignement antérieur à cette version — refaites la phase 3.
+
 ### Réglages
 
 | Réglage | Défaut | Rôle |
@@ -307,6 +315,12 @@ rapport signal/bruit du champ externe.
    (ou **Fichier…** pour ouvrir `hdr_merge.fit` directement).
 2. MGN est déjà sélectionné. **Rien à pointer** : il n'utilise ni centre ni rayon, le
    groupe *Centre* reste donc masqué.
+
+> Pour les méthodes radiales, le centre est **déjà rempli** s'il figure dans l'en-tête
+> (voir phase 4) : le journal affiche « Cercle lunaire lu dans l'en-tête ». La détection
+> automatique n'est qu'un repli — elle se trompe facilement sur une image déjà traitée,
+> où un *rayon max couronne* laisse un cercle parfait, bien plus net que le limbe, sur
+> lequel l'ajustement se fixe.
 3. Ajustez au besoin **Échelles** (Standard), **Contraste k** (0,7) et **Global ↔ détail h**
    (0,7) — voir l'annexe A5.
 4. **▶ Appliquer**, puis **Enregistrer + charger dans Siril**.
@@ -412,6 +426,7 @@ Deux points de terrain :
 | **Terrasses dans la couronne faible** | chaîne en 16 bits | `set32bits` **avant** l'empilement, puis tout refaire depuis la phase 2 |
 | **Cœur cramé, sans modelé** | écrêtage dur en sortie | **Coude** 0,85 → 0,70 |
 | **Image toute blanche dans Siril** | masters 16 bits enregistrés en flottant > 1 | géré par SirilJ Align (division par une constante du format : 65535 en 16 bits) |
+| **« Détecter le centre » ne trouve rien** | la détection porte sur une image déjà traitée, où un *rayon max couronne* laisse un cercle parfait plus net que le limbe | le cercle voyage désormais dans l'en-tête (`MOONX`/`MOONY`/`MOONR`) : Align ☾ l'écrit, FusionHDR le recopie, Corona le lit. Refaites la phase 3 si le journal le dit absent |
 | **Coins bruités après Corona** | égalisation d'un champ sans signal | **Rayon max couronne**, ou méthode Détail tangentiel |
 | **Rendu « marbré », fond gris** | RHEF/FNRGF sur un champ dominé par le bruit | passer au **Détail tangentiel** |
 | **Protubérances qui disparaissent au stretch** | le GHS écrase la chrominance | GHS **mode luminance** + saturation ×2 dans le composite |

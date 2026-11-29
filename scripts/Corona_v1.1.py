@@ -489,6 +489,7 @@ class ImageLoadWorker(QThread):
         self.siril = siril
         self.path = path
         self.bitpix = None            # profondeur du FITS reçu (postérisation ?)
+        self.moon = None              # cercle lunaire inscrit par SirilJ Align
 
     def run(self):
         tmp_path = None
@@ -501,7 +502,19 @@ class ImageLoadWorker(QThread):
                 with self.siril.image_lock():
                     self.siril.cmd(f'save "{tmp.replace(os.sep, "/")}"')
             with fits.open(src) as hdul:
-                self.bitpix = int(hdul[0].header.get("BITPIX", -32))
+                hdr = hdul[0].header
+                self.bitpix = int(hdr.get("BITPIX", -32))
+                # Cercle lunaire mesuré par SirilJ Align sur la donnée BRUTE,
+                # puis transmis par FusionHDR. Bien plus sûr qu'une détection
+                # sur cette image-ci, déjà traitée. Siril préserve ces mots-clés
+                # au chargement/enregistrement : la voie « ⟳ Image Siril »
+                # les conserve donc aussi.
+                if all(k in hdr for k in ("MOONX", "MOONY", "MOONR")):
+                    try:
+                        self.moon = (float(hdr["MOONX"]), float(hdr["MOONY"]),
+                                     float(hdr["MOONR"]))
+                    except (TypeError, ValueError):
+                        self.moon = None
                 raw = hdul[0].data.astype(np.float32)
             if raw.ndim == 3 and raw.shape[2] in (3, 4) and raw.shape[0] not in (3, 4):
                 raw = raw.transpose(2, 0, 1)
@@ -749,7 +762,11 @@ class CoronaWindow(QMainWindow):
         self.grp_center = QGroupBox("Centre — RHEF / FNRGF / tangentiel")
         gn = QGridLayout(self.grp_center)
         b_auto = QPushButton("◎ Détecter le centre")
-        b_auto.clicked.connect(self._auto_center)
+        b_auto.setToolTip("Reprend d'abord le cercle inscrit dans l'en-tête par "
+                          "SirilJ Align (via FusionHDR) ; à défaut, le détecte "
+                          "sur l'image.")
+        b_auto.clicked.connect(
+            lambda: self._center_from_header() or self._auto_center())
         gn.addWidget(b_auto, 0, 0, 1, 2)
         self.lbl_center = QLabel("centre : —")
         self.lbl_center.setStyleSheet("font-size:9pt; color:#aaa;")
@@ -934,13 +951,14 @@ class CoronaWindow(QMainWindow):
         kind = "couleur" if data.ndim == 3 else "mono"
         self.lbl_img.setText(f"{W}×{H} px · {kind}")
         self._log(f"Image {W}×{H} ({kind}) chargée.")
+        if not self._center_from_header():
+            self._auto_center()
         bp = getattr(self._loader, "bitpix", None)
         if bp in (8, 16):
             self._log("⚠ Image reçue en entiers 16 bits : la couronne faible n'a "
                       "que peu de niveaux → postérisation possible. Passez Siril "
                       "en 32 bits (commande set32bits) puis rechargez, ou ouvrez "
                       "directement le FITS 32 bits de FusionHDR via « Fichier… ».")
-        self._auto_center()
 
     def _show(self, disp):
         pm = to_pixmap(disp)
@@ -966,6 +984,33 @@ class CoronaWindow(QMainWindow):
         self._view.pick_enabled = is_radial
         self._draw_overlay()
 
+    def _center_from_header(self):
+        """Reprend le cercle inscrit dans l'en-tête par SirilJ Align. → True si pris.
+
+        C'est la source la plus sûre : il a été mesuré sur la pose brute, au
+        moment du recalage. La détection sur cette image-ci échoue souvent —
+        elle est déjà traitée, et un « rayon max couronne » y laisse un cercle
+        parfait, bien plus net que le limbe, sur lequel l'ajustement se fixe.
+        """
+        m = getattr(self._loader, "moon", None)
+        if not m or self.data is None:
+            return False
+        cx, cy, r = m
+        if not (0 <= cx < self._W and 0 <= cy < self._H and 2 < r < max(self._H, self._W)):
+            self._log(f"⚠ Cercle de l'en-tête hors cadre ({cx:.0f},{cy:.0f} r={r:.0f}) "
+                      f"— image recadrée depuis l'alignement ? Détection lancée.")
+            return False
+        self.cx, self.cy = float(cx), float(cy)
+        self.spn_lunar.blockSignals(True)
+        self.spn_lunar.setValue(int(round(r)))
+        self.spn_lunar.blockSignals(False)
+        self.lbl_center.setText(f"centre : ({self.cx:.0f}, {self.cy:.0f})  ·  en-tête")
+        self._log(f"✓ Cercle lunaire lu dans l'en-tête (SirilJ Align) : "
+                  f"({self.cx:.0f}, {self.cy:.0f}), rayon {r:.0f} px. "
+                  f"Aucune détection nécessaire.")
+        self._draw_overlay()
+        return True
+
     def _auto_center(self):
         if self.data is None:
             return
@@ -979,7 +1024,10 @@ class CoronaWindow(QMainWindow):
             self._log(f"Centre détecté : ({self.cx:.0f}, {self.cy:.0f}), rayon {r:.0f} px.")
         else:
             self.cx, self.cy = self._W / 2.0, self._H / 2.0
-            self._log("Disque non détecté — centre au milieu. Ajustez au clic-glissé.")
+            self._log("⚠ Disque non détecté — centre placé au milieu. "
+                      "Ajustez au clic-glissé et Maj+molette, ou mieux : refaites "
+                      "passer le HDR par SirilJ Align ☾ puis FusionHDR, qui "
+                      "inscrivent le cercle dans l'en-tête.")
         self.lbl_center.setText(f"centre : ({self.cx:.0f}, {self.cy:.0f})")
         self._draw_overlay()
 
