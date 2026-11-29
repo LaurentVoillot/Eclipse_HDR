@@ -1,5 +1,5 @@
 ##############################################
-# FusionHDR v1.2 — zones non saturées (spatial)
+# EclipseHDR-3-FusionHDR — zones non saturées (spatial)
 # Fusion HDR radiométrique de poses bracketées
 # Version 1.2.0 — variante expérimentale (basée sur v1.1)
 ##############################################
@@ -218,9 +218,9 @@ def max_chan(data: np.ndarray) -> np.ndarray:
 def moon_from_items(paths, shape):
     """Cercle lunaire commun aux poses d'entrée → (cx, cy, r) ou None.
 
-    SirilJ Align l'inscrit dans l'en-tête de chaque pose recalée, mesuré sur la
+    EclipseHDR-2-Align l'inscrit dans l'en-tête de chaque pose recalée, mesuré sur la
     donnée brute. Les poses étant co-alignées sur la Lune, elles portent toutes
-    le même cercle : le transmettre au HDR évite à Corona et à EclipseComposite
+    le même cercle : le transmettre au HDR évite à Corona et à EclipseHDR-5-Composite
     de le redécouvrir sur une image déjà traitée, où un « rayon max couronne »
     laisse un cercle parfait bien plus net que le limbe, sur lequel
     l'ajustement se fixe — d'où des centres et des rayons absurdes.
@@ -266,9 +266,9 @@ def save_fits(data: np.ndarray, path: str, exptime=None, note=None, moon=None):
         hdu.header["EXPTIME"] = (float(exptime), "s, ecrit par FusionHDR")
         hdu.header["EXPOSURE"] = (float(exptime), "s, alias de EXPTIME")
     if moon is not None:
-        hdu.header["MOONX"] = (float(moon[0]), "px, centre Lune (SirilJ Align)")
-        hdu.header["MOONY"] = (float(moon[1]), "px, centre Lune (SirilJ Align)")
-        hdu.header["MOONR"] = (float(moon[2]), "px, rayon Lune (SirilJ Align)")
+        hdu.header["MOONX"] = (float(moon[0]), "px, centre Lune (EclipseHDR-2-Align)")
+        hdu.header["MOONY"] = (float(moon[1]), "px, centre Lune (EclipseHDR-2-Align)")
+        hdu.header["MOONR"] = (float(moon[2]), "px, rayon Lune (EclipseHDR-2-Align)")
     if note:
         hdu.header["HISTORY"] = note[:70]
     hdu.writeto(path, overwrite=True)
@@ -410,7 +410,7 @@ def estimate_noise_model(lum: np.ndarray, sat_level: float, tile: int = 64):
     return max(float(a), 1e-12), max(float(b), 0.0)
 
 
-# ── Détection du disque lunaire (mode Zones) — cf. Corona/SirilJ_Align ──────────
+# ── Détection du disque lunaire (mode Zones) — cf. Corona/EclipseHDR-2-Align ──────────
 def _otsu(v):
     vmin, vmax = float(v.min()), float(v.max())
     if vmax <= vmin:
@@ -1138,7 +1138,7 @@ class FusionHDRWindow(QMainWindow):
     def __init__(self, siril):
         super().__init__()
         self.siril = siril
-        self.setWindowTitle(f"FusionHDR — zones non saturées — v{VERSION}")
+        self.setWindowTitle(f"EclipseHDR 3 · FusionHDR — zones non saturées — v{VERSION}")
         self.setMinimumSize(1000, 660)
         self.setStyleSheet(DARK_SS)
 
@@ -1153,7 +1153,7 @@ class FusionHDRWindow(QMainWindow):
 
         self._build_ui()
         self._on_mode_changed(self.cmb_mode.currentIndex())
-        # Comme SirilJ Align : la séquence ouverte dans Siril est l'entrée par
+        # Comme EclipseHDR-2-Align : la séquence ouverte dans Siril est l'entrée par
         # défaut. Différé pour que la fenêtre s'affiche avant la lecture.
         QTimer.singleShot(150, lambda: self._load_current_sequence(announce=False,
                                                                    auto=True))
@@ -1387,7 +1387,7 @@ class FusionHDRWindow(QMainWindow):
 
         Qt ne réévalue pas la feuille de style quand le nom d'objet change :
         il faut dépolir puis repolir, comme pour les libellés de séquence de
-        SirilJ Align.
+        EclipseHDR-2-Align.
         """
         button.setObjectName("BtnGo" if on else "")
         button.style().unpolish(button)
@@ -1730,12 +1730,12 @@ class FusionHDRWindow(QMainWindow):
             if moon:
                 self._log(f"   Cercle lunaire transmis à l'en-tête : "
                           f"({moon[0]:.0f}, {moon[1]:.0f}) r={moon[2]:.0f} px — "
-                          f"Corona et EclipseComposite le reprendront sans "
+                          f"Corona et EclipseHDR-5-Composite le reprendront sans "
                           f"redétection.")
             else:
                 self._log("   ⚠ Aucun cercle lunaire dans l'en-tête des poses "
                           "(ou poses en désaccord) : Corona devra le détecter. "
-                          "Réalignez avec SirilJ Align ☾ pour l'obtenir.")
+                          "Réalignez avec Align ☾ pour l'obtenir.")
             stem = str(Path(f).with_suffix(""))
             try:
                 # Siril en 16 bits requantifierait le HDR au chargement → la
@@ -1757,7 +1757,7 @@ class FusionHDRWindow(QMainWindow):
 
     # =========================================================================
     def _log(self, msg: str):
-        # même présentation que SirilJ Align : texte échappé (un nom de fichier
+        # même présentation que EclipseHDR-2-Align : texte échappé (un nom de fichier
         # contenant « & » ou « < » ne casse plus l'affichage), alertes en gras
         weight = "bold" if msg.lstrip().startswith(("⚠", "✗")) else "normal"
         self.log.append(f'<div style="white-space:pre-wrap; font-weight:{weight}">'

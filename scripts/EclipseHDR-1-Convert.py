@@ -1,5 +1,5 @@
 ##############################################
-# ConvertParVitesse
+# EclipseHDR-1-Convert
 # Conversion RAW → FITS, rangés par vitesse d'obturation
 # Version 1.0.0
 ##############################################
@@ -13,7 +13,7 @@
 #   • Interface : PyQt6 / conventions VeraLux
 
 """
-ConvertParVitesse — prépare une session bracketée pour l'alignement.
+EclipseHDR-1-Convert — prépare une session bracketée pour l'alignement.
 
 Cas d'usage : totalité d'éclipse (ou diamants, ou toute série où seule la
 VITESSE varie — ouverture et ISO constants). Chaque vitesse doit être
@@ -434,7 +434,7 @@ class ConvertWindow(QMainWindow):
     def __init__(self, siril):
         super().__init__()
         self.siril = siril
-        self.setWindowTitle(f"Convert par vitesse — v{VERSION}")
+        self.setWindowTitle(f"EclipseHDR 1 · Convert — RAW triés par vitesse — v{VERSION}")
         self.setMinimumSize(980, 620)
         self.setStyleSheet(DARK_SS)
 
@@ -524,7 +524,7 @@ class ConvertWindow(QMainWindow):
 
         hint = QLabel("Un sous-dossier par vitesse est créé dans le dossier de sortie "
                       "(1/160 s → « 1-160 »), avec les FITS dématriçés et la séquence "
-                      "prête pour SirilJ Align.")
+                      "prête pour EclipseHDR-2-Align.")
         hint.setWordWrap(True); hint.setStyleSheet("font-size:8pt; color:#888;")
         lv.addWidget(hint)
 
@@ -698,7 +698,7 @@ class ConvertWindow(QMainWindow):
         self.btn_abort.setEnabled(True); self.prog.setValue(0)
         self._log(f"━━ Conversion de {len(groups)} vitesse(s) → {out_root}")
         siril_safe_log(self.siril,
-                       f"ConvertParVitesse — {len(groups)} vitesse(s) en cours…")
+                       f"EclipseHDR-1-Convert — {len(groups)} vitesse(s) en cours…")
         self._conv = ConvertWorker(self.siril, params)
         self._conv.progress.connect(lambda v, m: (self.prog.setValue(v), self._log(m)))
         self._conv.done.connect(self._on_convert_done)
@@ -713,10 +713,10 @@ class ConvertWindow(QMainWindow):
             return
         msg = f"✓ Terminé : {n_ok}/{n} vitesse(s) converties."
         self._log(msg)
-        siril_safe_log(self.siril, f"ConvertParVitesse — {msg}")
+        siril_safe_log(self.siril, f"EclipseHDR-1-Convert — {msg}")
         if n_ok:
             self._log("→ Dans Siril : Ouvrir une séquence dans le sous-dossier voulu, "
-                      "ou lancez SirilJ Align dessus.")
+                      "ou lancez EclipseHDR-2-Align dessus.")
 
     def _set_idle(self):
         self.btn_scan.setEnabled(True)
@@ -741,7 +741,7 @@ class ConvertWindow(QMainWindow):
         self.statusBar().showMessage(str(msg))
 
     def _restore_settings(self):
-        st = QSettings("VeraLux", "ConvertParVitesse")
+        st = QSettings("VeraLux", "EclipseHDR-1-Convert")
         if st.contains("geometry"):
             self.restoreGeometry(st.value("geometry"))
         self.ed_raw.setText(st.value("raw_dir", ""))
@@ -750,7 +750,7 @@ class ConvertWindow(QMainWindow):
 
     def closeEvent(self, event):
         self._abort_all(wait=True)
-        st = QSettings("VeraLux", "ConvertParVitesse")
+        st = QSettings("VeraLux", "EclipseHDR-1-Convert")
         st.setValue("geometry", self.saveGeometry())
         st.setValue("raw_dir", self.ed_raw.text())
         st.setValue("out_dir", self.ed_out.text())

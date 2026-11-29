@@ -25,23 +25,23 @@
 
 ```mermaid
 flowchart TD
-    A[RAW du bracket] -->|ConvertParVitesse| B[FITS triés par vitesse<br/>1-4000/ 1-160/ 2s/]
-    B -->|SirilJ Align ☾ + stack med| C[1 master par vitesse]
-    C -->|SirilJ Align ☾| D[Masters co-alignés]
+    A[RAW du bracket] -->|EclipseHDR-1-Convert| B[FITS triés par vitesse<br/>1-4000/ 1-160/ 2s/]
+    B -->|Align ☾ + stack med| C[1 master par vitesse]
+    C -->|Align ☾| D[Masters co-alignés]
     D -->|FusionHDR v1.2| E[HDR linéaire 32 bits]
     E -->|Corona v1.1| F[Couronne révélée]
-    F -->|EclipseComposite<br/>optionnel| G[Couches Lune / étoiles]
+    F -->|EclipseHDR-5-Composite<br/>optionnel| G[Couches Lune / étoiles]
     G -->|Siril : SCNR + GHS| H[Image finale]
 ```
 
 | Phase | Outil | Entrée → Sortie |
 |---|---|---|
-| 1 | `ConvertParVitesse.py` | RAW → FITS triés par vitesse |
-| 2 | `SirilJ_Align.py` (☾) + Siril `stack` | Sous-poses → 1 master par vitesse |
-| 3 | `SirilJ_Align.py` (☾) | Masters → masters co-alignés |
-| 4 | `FusionHDR_v1.2.py` | Masters → HDR linéaire |
-| 5 | `Corona_v1.1.py` | HDR → couronne révélée |
-| 6 | `EclipseComposite.py` *(option)* | + Lune, protubérances, étoiles |
+| 1 | `EclipseHDR-1-Convert.py` | RAW → FITS triés par vitesse |
+| 2 | `EclipseHDR-2-Align.py` (☾) + Siril `stack` | Sous-poses → 1 master par vitesse |
+| 3 | `EclipseHDR-2-Align.py` (☾) | Masters → masters co-alignés |
+| 4 | `EclipseHDR-3-FusionHDR.py` | Masters → HDR linéaire |
+| 5 | `EclipseHDR-4-Corona.py` | HDR → couronne révélée |
+| 6 | `EclipseHDR-5-Composite.py` *(option)* | + Lune, protubérances, étoiles |
 | 7 | Siril | SCNR, débruitage, GHS → image finale |
 
 ### Un seul jeu de bracketing ? Sautez l'empilement
@@ -107,7 +107,7 @@ totalité/
 
 ## Phase 1 — Conversion et tri par vitesse
 
-**Outil : `ConvertParVitesse.py`**
+**Outil : `EclipseHDR-1-Convert.py`**
 
 Chaque niveau d'exposition doit être aligné et empilé **séparément**. Première étape :
 séparer les poses par temps d'exposition.
@@ -143,7 +143,7 @@ totalité/
 
 ## Phase 2 — Alignement et empilement, vitesse par vitesse
 
-**Outils : `SirilJ_Align.py` (mode ☾ Éclipse) puis `stack` de Siril**
+**Outils : `EclipseHDR-2-Align.py` (mode ☾ Éclipse) puis `stack` de Siril**
 
 > **Un seul jeu de bracketing ?** Une seule image par vitesse ne s'empile pas : sautez
 > cette phase et passez à la [phase 3](#phase-3--co-alignement-des-masters).
@@ -160,7 +160,7 @@ peut la rattraper : l'information est détruite.
 ### Pour chaque dossier de vitesse
 
 1. Dans Siril, ouvrez la séquence du dossier (ex. `1-160/`).
-2. Lancez **`SirilJ_Align.py`** → mode **☾ Éclipse — Lune (inter-poses)**.
+2. Lancez **`EclipseHDR-2-Align.py`** → mode **☾ Éclipse — Lune (inter-poses)**.
    La séquence courante se charge automatiquement.
 3. **↻ Détecter la Lune (toutes)**, puis vérifiez les cercles bleus (surtout sur les
    confiances orange/rouge). Corrigez au clic-glissé si besoin.
@@ -236,7 +236,7 @@ Répétez pour chaque vitesse. Rassemblez les masters dans un dossier `masters/`
 
 ## Phase 3 — Co-alignement des masters
 
-**Outil : `SirilJ_Align.py` (mode ☾ Éclipse)**
+**Outil : `EclipseHDR-2-Align.py` (mode ☾ Éclipse)**
 
 > **Phase 2 sautée ?** Vos poses converties tiennent lieu de masters. La phase 1 en a mis
 > une par dossier de vitesse : ajoutez-les avec *Ajouter → FITS*, dossier par dossier, ou
@@ -248,7 +248,7 @@ eux — et le seul repère commun entre une pose « diamant » et une pose « co
 est le **disque lunaire** (la corrélation classique de Siril échoue : le contenu diffère
 trop d'un niveau à l'autre).
 
-1. `SirilJ_Align.py` → mode **☾ Éclipse**.
+1. `EclipseHDR-2-Align.py` → mode **☾ Éclipse**.
 2. **Ajouter → FITS** : sélectionnez tous les masters.
 3. **↻ Détecter la Lune (toutes)** — la détection s'adapte automatiquement
    (centroïde du disque enclos pour les poses lumineuses, ajustement de limbe par RANSAC
@@ -267,7 +267,7 @@ condition pour que FusionHDR lise les bons rapports.
 
 ## Phase 4 — Fusion HDR
 
-**Outil : `FusionHDR_v1.2.py`**
+**Outil : `EclipseHDR-3-FusionHDR.py`**
 
 1. La séquence ouverte dans Siril est chargée d'office au lancement (jusqu'à 40 images).
    Sinon **Ajouter → FITS / Séquence / Dossier** : les masters co-alignés. Les temps de pose
@@ -276,9 +276,9 @@ condition pour que FusionHDR lise les bons rapports.
 3. **▶ Fusionner**, puis **Enregistrer + charger dans Siril**
    (`hdr_merge.fit` dans le dossier de travail de Siril, chargé en 32 bits).
 
-> **Le cercle lunaire voyage avec l'image.** SirilJ Align ☾ l'inscrit dans l'en-tête de
+> **Le cercle lunaire voyage avec l'image.** Align ☾ l'inscrit dans l'en-tête de
 > chaque pose recalée (`MOONX`, `MOONY`, `MOONR`), FusionHDR le recopie dans le HDR, et
-> Corona comme EclipseComposite le reprennent tels quels — plus besoin de « Détecter le
+> Corona comme EclipseHDR-5-Composite le reprennent tels quels — plus besoin de « Détecter le
 > centre ». Siril conserve ces mots-clés au chargement et à l'enregistrement, la voie
 > *⟳ Image Siril* les transmet donc aussi.
 > Le journal de FusionHDR le confirme ; s'il signale l'inverse, c'est que les poses
@@ -321,7 +321,7 @@ puis on prend l'**union** des N époques (aucune protubérance n'est érodée, a
 
 ## Phase 5 — Rehaussement de la couronne
 
-**Outil : `Corona_v1.1.py`**
+**Outil : `EclipseHDR-4-Corona.py`**
 
 Quatre méthodes. **Le détail tangentiel est le défaut** : c'est lui qui donne les
 meilleurs résultats, maintenant que le centre est juste.
@@ -371,7 +371,7 @@ voir l'annexe A5.
 
 ## Phase 6 — Composite *(optionnel, expérimental)*
 
-**Outil : `EclipseComposite.py`**
+**Outil : `EclipseHDR-5-Composite.py`**
 
 Ajoute au HDR des couches issues des poses alignées. C'est une composition **assumée comme
 esthétique**, plus radiométrique.
@@ -428,7 +428,7 @@ Deux points de terrain :
 | Étape | Réglage | Valeur |
 |---|---|---|
 | Siril | Profondeur | **32 bits** (`set32bits`) |
-| ConvertParVitesse | Tolérance / dématriçage | 3 % / coché |
+| EclipseHDR-1-Convert | Tolérance / dématriçage | 3 % / coché |
 | Empilement (phase 2) | 2–3 images | `med -nonorm -32b` |
 | | 4–6 images | `rej p 0.2 0.1 -nonorm -32b` |
 | | 7 images et + | `rej w 3 3 -nonorm -32b` |
@@ -440,7 +440,7 @@ Deux points de terrain :
 | | Coude hautes lumières | 0,85 |
 | Corona v1.1 | Méthode | **Détail tangentiel** (défaut), arc 8°, force 1–2 — MGN si le centre est douteux |
 | | Rayon max couronne | réglé au cercle ambré |
-| EclipseComposite | Anneau protubérances | **4 px**, saturation ×2 |
+| EclipseHDR-5-Composite | Anneau protubérances | **4 px**, saturation ×2 |
 | Siril | Étirement | GHS **mode luminance** |
 
 ---
@@ -453,12 +453,12 @@ Deux points de terrain :
 | **Paliers / niveaux concentriques** | poses discordantes (EXIF arrondis, capteur non linéaire, ciel variable) | mode **Zones**, calibration croisée, marge 20 → 40 px |
 | **Terrasses dans la couronne faible** | chaîne en 16 bits | `set32bits` **avant** l'empilement, puis tout refaire depuis la phase 2 |
 | **Cœur cramé, sans modelé** | écrêtage dur en sortie | **Coude** 0,85 → 0,70 |
-| **Image toute blanche dans Siril** | masters 16 bits enregistrés en flottant > 1 | géré par SirilJ Align (division par une constante du format : 65535 en 16 bits) |
+| **Image toute blanche dans Siril** | masters 16 bits enregistrés en flottant > 1 | géré par EclipseHDR-2-Align (division par une constante du format : 65535 en 16 bits) |
 | **« Détecter le centre » ne trouve rien** | la détection porte sur une image déjà traitée, où un *rayon max couronne* laisse un cercle parfait plus net que le limbe | le cercle voyage désormais dans l'en-tête (`MOONX`/`MOONY`/`MOONR`) : Align ☾ l'écrit, FusionHDR le recopie, Corona le lit. Refaites la phase 3 si le journal le dit absent |
 | **Coins bruités après Corona** | égalisation d'un champ sans signal | **Rayon max couronne**, ou méthode Détail tangentiel |
 | **Rendu « marbré », fond gris** | RHEF/FNRGF sur un champ dominé par le bruit | passer au **Détail tangentiel** |
 | **Protubérances qui disparaissent au stretch** | le GHS écrase la chrominance | GHS **mode luminance** + saturation ×2 dans le composite |
-| **Couronne proche « amplifiée »** | corrigé en v1.2 (potentiel anti-trous) | vérifier qu'on utilise bien `FusionHDR_v1.2.py` |
+| **Couronne proche « amplifiée »** | corrigé en v1.2 (potentiel anti-trous) | vérifier qu'on utilise bien `EclipseHDR-3-FusionHDR.py` |
 | **« Directory not found » dans Siril** | chemin contenant des espaces | corrigé (chemins entre guillemets) partout |
 
 ---
@@ -468,7 +468,7 @@ Deux points de terrain :
 - **Les scripts en `_v1.1` / `_v1.2` sont des variantes expérimentales** conservées à côté
   des originaux (`FusionHDR.py`, `Corona.py`), qui restent inchangés. Vous pouvez comparer
   les deux sur les mêmes données.
-- **EclipseComposite est en v0.1** — les niveaux sont à ajuster à l'œil, il n'y a pas de
+- **EclipseHDR-5-Composite est encore en v0.1** — les niveaux sont à ajuster à l'œil, il n'y a pas de
   vérité radiométrique.
 - Une image ne peut pas révéler ce qui n'a pas été enregistré : si le cœur de la couronne
   est déjà saturé jusque dans votre pose la plus courte, aucun réglage ne le récupérera.
@@ -502,7 +502,7 @@ sa plage, et **ce qui change si vous l'augmentez ou le diminuez**.
 
 ---
 
-## A1 — ConvertParVitesse
+## A1 — EclipseHDR-1-Convert
 
 ### Dossiers
 
@@ -529,7 +529,7 @@ sa plage, et **ce qui change si vous l'augmentez ou le diminuez**.
 
 ---
 
-## A2 — SirilJ Align, mode ☼ Soleil
+## A2 — EclipseHDR-2-Align, mode ☼ Soleil
 
 ### Image de référence
 
@@ -557,7 +557,7 @@ sa plage, et **ce qui change si vous l'augmentez ou le diminuez**.
 
 ---
 
-## A3 — SirilJ Align, mode ☾ Éclipse
+## A3 — EclipseHDR-2-Align, mode ☾ Éclipse
 
 | Champ | Défaut | Plage | Effet |
 |---|---|---|---|
@@ -674,7 +674,7 @@ radiométrie : une erreur ici se propage à tout le reste.
 
 ---
 
-## A6 — EclipseComposite
+## A6 — EclipseHDR-5-Composite
 
 ### Disque lunaire
 
@@ -735,4 +735,4 @@ radiométrie : une erreur ici se propage à tout le reste.
 | FusionHDR — **hauteur des protubérances** > 0,3 | Capte les streamers et rehausse toute la couronne interne. |
 | FusionHDR — **Soustraire le fond** en éclipse | La couronne n'a pas de fond à retirer ; l'activer ampute le signal faible. |
 | Corona — **Rayon lunaire** trop grand | Mange la couronne interne, définitivement. |
-| ConvertParVitesse — **Vider le dossier cible** | Destructif ; le garde-fou par défaut est plus sûr. |
+| EclipseHDR-1-Convert — **Vider le dossier cible** | Destructif ; le garde-fou par défaut est plus sûr. |
