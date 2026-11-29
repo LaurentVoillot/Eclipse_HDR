@@ -143,6 +143,18 @@ FITS_EXT = {".fit", ".fits", ".fts"}
 AUTOLOAD_MAX = 40
 
 
+def table_height_for(table, n_rows):
+    """Hauteur d'une table montrant `n_rows` lignes pleines, en-tête et cadre compris.
+
+    Calculée sur les métriques réelles du widget, jamais fixée en pixels : la
+    hauteur d'une ligne suit la police et la densité d'affichage du système,
+    donc une constante juste sur un écran serait fausse sur un autre.
+    """
+    rh = table.verticalHeader().defaultSectionSize()
+    hh = table.horizontalHeader().sizeHint().height()
+    return hh + n_rows * rh + 2 * table.frameWidth()
+
+
 def natural_key(name: str):
     return [int(c) if c.isdigit() else c.lower() for c in re.split(r"(\d+)", name)]
 
@@ -1132,7 +1144,6 @@ class FusionHDRWindow(QMainWindow):
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        self.table.setMaximumHeight(190)
         self.table.itemChanged.connect(self._on_item_edited)
         gv.addWidget(self.table)
         b_cur = QPushButton("⟳ Séquence Siril courante")
@@ -1313,6 +1324,14 @@ class FusionHDRWindow(QMainWindow):
         self.log = QTextEdit(); self.log.setReadOnly(True); self.log.setFixedHeight(110)
         rv.addWidget(self.log)
         h.addWidget(right, stretch=1)
+
+        # Sans hauteur minimale, la table se réduisait à son minimum (0,4 ligne :
+        # l'en-tête et un liseré), quel que soit le nombre de poses chargées.
+        # Mesuré APRÈS rattachement à la fenêtre : tant que la table n'a pas de
+        # parent, elle n'hérite pas de la feuille de style et son en-tête se
+        # déclare 19 px au lieu de 25 — la table sortait alors trop courte.
+        self.table.setMinimumHeight(table_height_for(self.table, 5))
+        self.table.setMaximumHeight(table_height_for(self.table, 12))
 
         self.statusBar().showMessage("Ajouter les poses (déjà alignées) à fusionner.")
 

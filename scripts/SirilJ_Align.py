@@ -130,6 +130,18 @@ FITS_EXT = {".fit", ".fits", ".fts"}
 def natural_key(name: str):
     return [int(c) if c.isdigit() else c.lower() for c in re.split(r"(\d+)", name)]
 
+def table_height_for(table, n_rows):
+    """Hauteur d'une table montrant `n_rows` lignes pleines, en-tête et cadre compris.
+
+    Calculée sur les métriques réelles du widget, jamais fixée en pixels : la
+    hauteur d'une ligne suit la police et la densité d'affichage du système,
+    donc une constante juste sur un écran serait fausse sur un autre.
+    """
+    rh = table.verticalHeader().defaultSectionSize()
+    hh = table.horizontalHeader().sizeHint().height()
+    return hh + n_rows * rh + 2 * table.frameWidth()
+
+
 def load_fits(path):
     """FITS → (data float32 aux valeurs d'origine, header). Couleur → (C,H,W)."""
     with fits.open(path) as hdul:
@@ -1181,6 +1193,12 @@ class AlignWindow(QMainWindow):
         rv.addWidget(self.log)
         h.addWidget(right, stretch=1)
 
+        # Mesuré APRÈS rattachement à la fenêtre : tant que la table n'a pas de
+        # parent, elle n'hérite pas de la feuille de style et son en-tête se
+        # déclare 19 px au lieu de 25 — la table sortait alors trop courte.
+        self.table.setMinimumHeight(table_height_for(self.table, 5))
+        self.table.setMaximumHeight(table_height_for(self.table, 8))
+
         self.statusBar().showMessage("Prêt.")
 
     def _build_sun_page(self):
@@ -1291,7 +1309,6 @@ class AlignWindow(QMainWindow):
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.table.setMaximumHeight(200)
         self.table.itemSelectionChanged.connect(self._on_row_selected)
         gv.addWidget(self.table)
         b_cur = QPushButton("⟳ Séquence Siril courante")
