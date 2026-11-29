@@ -215,7 +215,45 @@ def max_chan(data: np.ndarray) -> np.ndarray:
     """Valeur max par pixel sur les canaux (pour le test de saturation)."""
     return data if data.ndim == 2 else data.max(axis=0)
 
-def save_fits(data: np.ndarray, path: str, exptime=None, note=None):
+def moon_from_items(paths, shape):
+    """Cercle lunaire commun aux poses d'entrée → (cx, cy, r) ou None.
+
+    SirilJ Align l'inscrit dans l'en-tête de chaque pose recalée, mesuré sur la
+    donnée brute. Les poses étant co-alignées sur la Lune, elles portent toutes
+    le même cercle : le transmettre au HDR évite à Corona et à EclipseComposite
+    de le redécouvrir sur une image déjà traitée, où un « rayon max couronne »
+    laisse un cercle parfait bien plus net que le limbe, sur lequel
+    l'ajustement se fixe — d'où des centres et des rayons absurdes.
+
+    Un désaccord entre poses signalerait un co-alignement raté : on s'abstient
+    plutôt que de transmettre une position fausse.
+    """
+    found = []
+    for p in paths:
+        try:
+            h = fits.getheader(p)
+        except Exception:
+            continue
+        if all(k in h for k in ("MOONX", "MOONY", "MOONR")):
+            try:
+                found.append((float(h["MOONX"]), float(h["MOONY"]), float(h["MOONR"])))
+            except (TypeError, ValueError):
+                pass
+    if not found:
+        return None
+    cx = float(np.median([c[0] for c in found]))
+    cy = float(np.median([c[1] for c in found]))
+    r = float(np.median([c[2] for c in found]))
+    spread = max(max(abs(c[0] - cx), abs(c[1] - cy)) for c in found)
+    if spread > 2.0:
+        return None                     # poses en désaccord : co-alignement douteux
+    H, W = shape[-2], shape[-1]
+    if not (0 <= cx < W and 0 <= cy < H and 2 < r < max(H, W)):
+        return None                     # hors cadre : géométrie changée depuis
+    return cx, cy, r
+
+
+def save_fits(data: np.ndarray, path: str, exptime=None, note=None, moon=None):
     """Écrit le FITS 32 bits, avec EXPTIME si le temps de pose a un sens.
 
     EXPTIME n'est écrit que lorsque toutes les poses fusionnées partagent la
@@ -227,6 +265,10 @@ def save_fits(data: np.ndarray, path: str, exptime=None, note=None):
     if exptime is not None and exptime > 0:
         hdu.header["EXPTIME"] = (float(exptime), "s, ecrit par FusionHDR")
         hdu.header["EXPOSURE"] = (float(exptime), "s, alias de EXPTIME")
+    if moon is not None:
+        hdu.header["MOONX"] = (float(moon[0]), "px, centre Lune (SirilJ Align)")
+        hdu.header["MOONY"] = (float(moon[1]), "px, centre Lune (SirilJ Align)")
+        hdu.header["MOONR"] = (float(moon[2]), "px, rayon Lune (SirilJ Align)")
     if note:
         hdu.header["HISTORY"] = note[:70]
     hdu.writeto(path, overwrite=True)
@@ -1678,10 +1720,22 @@ class FusionHDRWindow(QMainWindow):
         if not f:
             return
         try:
+            moon = moon_from_items([it["path"] for it in self._items],
+                                   self._result.shape)
             save_fits(self._result, f, exptime=self._result_exptime,
                       note='FusionHDR : combinaison a vitesse unique'
-                           if self._result_exptime else None)
+                           if self._result_exptime else None,
+                      moon=moon)
             self._log(f"✓ Enregistré : {f}")
+            if moon:
+                self._log(f"   Cercle lunaire transmis à l'en-tête : "
+                          f"({moon[0]:.0f}, {moon[1]:.0f}) r={moon[2]:.0f} px — "
+                          f"Corona et EclipseComposite le reprendront sans "
+                          f"redétection.")
+            else:
+                self._log("   ⚠ Aucun cercle lunaire dans l'en-tête des poses "
+                          "(ou poses en désaccord) : Corona devra le détecter. "
+                          "Réalignez avec SirilJ Align ☾ pour l'obtenir.")
             stem = str(Path(f).with_suffix(""))
             try:
                 # Siril en 16 bits requantifierait le HDR au chargement → la
