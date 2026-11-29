@@ -64,8 +64,7 @@ particules, relief 3D, planche-contact, animation) sont dans le dépôt
 ## Prérequis
 
 - **Siril 1.3+**, **Python 3.10+** (via `sirilpy`)
-- `EclipseHDR-3-FusionHDR` : `numpy`, `astropy`, `PyQt6`
-- `EclipseHDR-4-Corona` / `EclipseHDR-5-Composite` : `numpy`, `astropy`, `scipy`, `PyQt6`
+- `EclipseHDR-3-FusionHDR` / `EclipseHDR-4-Corona` / `EclipseHDR-5-Composite` : `numpy`, `astropy`, `scipy`, `PyQt6`
 - `EclipseHDR-2-Align` : `numpy`, `astropy`, `scipy`, `opencv-python`, `PyQt6`
 - `EclipseHDR-1-Convert` : `exifread`, `PyQt6` (+ `exiftool` pour les RAW type CR3)
 

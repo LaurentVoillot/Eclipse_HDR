@@ -6,6 +6,12 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
+# Auteur  : Laurent Voillot
+# Contact : https://github.com/LaurentVoillot
+#           Signalements et suggestions : ouvrir une issue sur
+#           https://github.com/LaurentVoillot/Eclipse_HDR/issues
+# Dépôt   : https://github.com/LaurentVoillot/Eclipse_HDR
+#
 # Reprend les méthodes des versions antérieures (RHEF, FNRGF, MGN) et
 # ajoute « Détail tangentiel » (ACHF simplifié), méthode par défaut.
 #

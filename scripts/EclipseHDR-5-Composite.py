@@ -6,6 +6,12 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
+# Auteur  : Laurent Voillot
+# Contact : https://github.com/LaurentVoillot
+#           Signalements et suggestions : ouvrir une issue sur
+#           https://github.com/LaurentVoillot/Eclipse_HDR/issues
+# Dépôt   : https://github.com/LaurentVoillot/Eclipse_HDR
+#
 # Composition ASSUMÉE comme esthétique (plus radiométrique) : on injecte
 # dans le HDR des couches issues des poses alignées, chacune avec son
 # niveau relatif. C'est la méthode des grands composites d'éclipse

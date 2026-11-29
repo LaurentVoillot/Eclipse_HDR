@@ -6,6 +6,12 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
+# Auteur  : Laurent Voillot
+# Contact : https://github.com/LaurentVoillot
+#           Signalements et suggestions : ouvrir une issue sur
+#           https://github.com/LaurentVoillot/Eclipse_HDR/issues
+# Dépôt   : https://github.com/LaurentVoillot/Eclipse_HDR
+#
 # Réunit en un seul outil à deux modes l'alignement multi-points de la surface
 # solaire (ex-SirilJ_SolarAlign_v1.1) et le recalage sur la Lune (ex-EclipseAlign,
 # retiré du dépôt : ce script le remplace).
