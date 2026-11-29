@@ -63,7 +63,7 @@ from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
     QLabel, QPushButton, QCheckBox, QSpinBox, QDoubleSpinBox, QProgressBar,
     QTextEdit, QFileDialog, QGroupBox, QGraphicsView, QGraphicsScene,
-    QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView
+    QScrollArea, QFrame, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView
 )
 from PyQt6.QtCore import Qt, QThread, pyqtSignal, QTimer
 from PyQt6.QtGui import QImage, QPixmap, QPainter, QColor, QPen
@@ -101,6 +101,7 @@ QTableWidget::item:selected { background:#3a5f3a; }
 QHeaderView::section { background:#333; color:#aaa; padding:3px; border:1px solid #444; }
 QScrollBar:vertical   { background:#2b2b2b; width:10px; }
 QScrollBar::handle:vertical { background:#555; border-radius:5px; }
+QScrollArea        { border:none; }
 """
 
 
@@ -937,8 +938,20 @@ class CompositeWindow(QMainWindow):
         central = QWidget(); self.setCentralWidget(central)
         h = QHBoxLayout(central); h.setContentsMargins(6, 6, 6, 6); h.setSpacing(8)
 
-        left = QWidget(); left.setFixedWidth(330)
-        lv = QVBoxLayout(left); lv.setContentsMargins(0, 0, 0, 0); lv.setSpacing(6)
+        # Les réglages défilent, à leur taille naturelle. Sans cela, Qt les
+        # comprimait pour tout faire tenir : libellés rognés, valeurs des
+        # champs coupées en deux — le panneau réclame environ 1200 px de haut,
+        # qu'aucun écran ne donne. Les boutons d'action restent HORS de la zone
+        # défilante, donc toujours atteignables sans faire défiler.
+        left = QWidget(); left.setFixedWidth(348)   # 330 + la barre de défilement
+        ov = QVBoxLayout(left); ov.setContentsMargins(0, 0, 0, 0); ov.setSpacing(6)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
+        inner = QWidget()
+        lv = QVBoxLayout(inner); lv.setContentsMargins(0, 0, 4, 0); lv.setSpacing(6)
 
         # Base HDR
         grp_b = QGroupBox("Image de base (HDR fusionné)")
@@ -1119,12 +1132,14 @@ class CompositeWindow(QMainWindow):
         lv.addWidget(hint)
 
         lv.addStretch()
+        scroll.setWidget(inner)
+        ov.addWidget(scroll, 1)
         self.btn_go = QPushButton("▶  Composer"); self.btn_go.setObjectName("BtnGo")
         self.btn_go.clicked.connect(self._compose)
-        lv.addWidget(self.btn_go)
+        ov.addWidget(self.btn_go)
         self.btn_save = QPushButton("Enregistrer + charger dans Siril")
         self.btn_save.setEnabled(False); self.btn_save.clicked.connect(self._save_load)
-        lv.addWidget(self.btn_save)
+        ov.addWidget(self.btn_save)
         h.addWidget(left)
 
         right = QWidget()
