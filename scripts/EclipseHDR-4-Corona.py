@@ -12,16 +12,13 @@
 #           https://github.com/LaurentVoillot/Eclipse_HDR/issues
 # Dépôt   : https://github.com/LaurentVoillot/Eclipse_HDR
 #
-# Reprend les méthodes des versions antérieures (RHEF, FNRGF, MGN) et
-# ajoute « Détail tangentiel » (ACHF simplifié), méthode par défaut.
+# Trois méthodes : « Détail tangentiel » (ACHF simplifié, par défaut), FNRGF et MGN.
 #
 # Crédits
 # -------
 #   • Détail tangentiel — masque flou le long des arcs de cercle, ACHF
 #     simplifié (d'après Druckmüller, Contrib. Astron. Obs. Skalnaté
 #     Pleso 2006 — méthode de ses images d'éclipse de référence)
-#   • RHEF — Radial Histogram Equalizing Filter
-#     (Gilly & Cranmer, Solar Physics 2025)
 #   • FNRGF — Fourier Normalizing Radial-Graded Filter
 #     (Druckmüllerová, Morgan & Habbal, ApJ 2011)
 #   • MGN — Multi-Scale Gaussian Normalization
@@ -30,13 +27,8 @@
 
 """
 Corona — révèle la structure de la couronne solaire (streamers, jets,
-boucles). Quatre méthodes : trois filtres éprouvés (références sunkit-image /
+boucles). Trois méthodes : deux filtres éprouvés (références sunkit-image /
 SunPy) et le détail tangentiel, propre à cette version :
-
-RHEF — Radial Histogram Equalizing Filter (Gilly & Cranmer 2025)
-    Chaque pixel est remplacé par son rang en percentile DANS son anneau
-    radial. Profil de sortie quasi uniforme, SANS réglage, sans fond gris
-    ni lobes sombres. Idéal comme image à finir au GHS dans Siril.
 
 FNRGF — Fourier Normalizing Radial-Graded Filter (Druckmüllerová 2011)
     (I − moyenne) / écart-type, où moyenne ET écart-type locaux sont
@@ -55,13 +47,8 @@ Détail tangentiel — ACHF simplifié (Druckmüller 2006) [défaut]
     soustrait de l'image : seules les structures RADIALES (streamers,
     jets, plumes polaires) ressortent, le gradient radial reste intact.
     Exploite la géométrie connue de la couronne — ce que les filtres
-    statistiques ne font pas. Se combine bien : RHEF d'abord (aplatir),
-    recharger le résultat, puis Détail tangentiel (affûter).
-
-    Retenu par défaut sur retour de terrain. Il exige un centre juste, ce
-    qui le rendait décevant tant qu'il fallait le détecter sur une image
-    déjà traitée ; depuis que le cercle est repris de l'en-tête (écrit par
-    EclipseHDR-2-Align, transmis par FusionHDR), c'est lui qui rend le mieux.
+    statistiques ne font pas. Il exige un centre juste : le cercle est repris
+    de l'en-tête (écrit par EclipseHDR-2-Align, transmis par FusionHDR).
 
 Entrée : l'image courante de Siril (typiquement le HDR de FusionHDR) ou
 un fichier FITS. Données supposées linéaires.
@@ -248,8 +235,33 @@ def save_fits(data, path):
 
 
 # ── MGN — Multi-Scale Gaussian Normalization ────────────────────────────────────
+class Aborted(Exception):
+    """Interruption demandée par l'utilisateur — ce n'est PAS une erreur.
+
+    Levée par `_ck()`, remontée jusqu'au worker qui termine en silence : rien
+    n'est affiché comme un échec, et aucun résultat partiel n'est publié."""
+
+
+def _ck(abort):
+    """Point de contrôle d'interruption.
+
+    LIMITE RÉELLE, à ne pas enjoliver : les filtres ci-dessous sont
+    entièrement vectorisés (numpy / scipy), sans boucle Python sur les
+    pixels. On ne peut donc PAS sortir du milieu d'un appel — un seul
+    `map_coordinates` ou `gaussian_filter` à 45 Mpx peut durer plusieurs
+    secondes. L'interruption n'est examinée qu'ENTRE deux opérations : le
+    délai de réponse vaut donc la durée de l'opération en cours, pas zéro.
+    C'est tout de même sans comparaison avec l'attente du filtre entier
+    (11 à 34 s à 45 Mpx mesurés), qu'on ne pouvait pas couper du tout.
+
+    `mgn` et `fnrgf` bouclent en Python (échelles, ordres de Fourier) : pour
+    ces deux-là la granularité est fine."""
+    if abort is not None and abort():
+        raise Aborted()
+
+
 def mgn(lum, scales=(1.25, 2.5, 5, 10, 20, 40), k=0.7, gamma=3.2, h=0.7,
-        denoise=2.0, progress=None):
+        denoise=2.0, progress=None, abort=None):
     """Normalisation gaussienne multi-échelle (Morgan & Druckmüller 2014).
 
     lum : luminance 2-D. Retourne une image rehaussée ~[0,1].
@@ -272,6 +284,7 @@ def mgn(lum, scales=(1.25, 2.5, 5, 10, 20, 40), k=0.7, gamma=3.2, h=0.7,
     detail = np.zeros_like(a)
     n = len(scales)
     for i, sgm in enumerate(scales):
+        _ck(abort)                                # une échelle = 3 filtres gaussiens
         mean = gaussian_filter(a, sgm, truncate=3.0)
         var = gaussian_filter((a - mean) ** 2, sgm, truncate=3.0)
         std = np.sqrt(np.maximum(var, 0.0))
@@ -327,66 +340,15 @@ def detect_disk(lum):
     return float(xs.mean()), float(ys.mean()), float(np.sqrt(bs / np.pi))
 
 
-# ── Méthodes radiales — bruit, RHEF, FNRGF ───────────────────────────────────────
+# ── Méthodes radiales — bruit, FNRGF ───────────────────────────────────────
 def _noise_sigma(a):
     """Estimation robuste du bruit : 1,4826 × MAD(I − gaussien(I, 1))."""
     hi = a - gaussian_filter(a, 1.0, truncate=3.0)
     return 1.4826 * float(np.median(np.abs(hi - np.median(hi))))
 
 
-def rhef(lum, cx, cy, lunar_r=0.0, denoise=2.0, rmax_px=0.0):
-    """RHEF — Radial Histogram Equalizing Filter (Gilly & Cranmer, Solar Phys. 2025).
-    Chaque pixel est remplacé par son rang en percentile DANS son anneau radial
-    → profil de sortie quasi uniforme, sans réglage. Pas de fond gris ni de lobes
-    sombres (transformation monotone, bornée [0,1]). Disque + au-delà → sombre.
-
-    Garde-fou : l'égalisation d'histogramme étire n'importe quel signal à [0,1],
-    donc un anneau de ciel vide deviendrait du bruit plein contraste. On pondère
-    donc chaque anneau par sa confiance signal (écart-type / bruit) : les anneaux
-    dominés par le bruit restent sombres, ceux avec vrai signal sont pleinement
-    égalisés."""
-    a = lum.astype(np.float32)
-    sig0 = _noise_sigma(a)                # bruit par pixel AVANT lissage (référence)
-    red = 1.0
-    if denoise > 0:                       # léger lissage : limite l'amplification du grain
-        ss = 0.5 + 0.4 * float(denoise)
-        a = gaussian_filter(a, ss, truncate=3.0)
-        red = max(2.0 * ss * np.sqrt(np.pi), 1.0)   # réduction du bruit blanc par le lissage
-    H, W = a.shape
-    yy = np.arange(H, dtype=np.float32)[:, None]     # grille par diffusion :
-    xx = np.arange(W, dtype=np.float32)[None, :]     # pas de plans d'indices
-    r = np.hypot(xx - cx, yy - cy)
-    rmax = float(rmax_px) if rmax_px and rmax_px > 0 else float(r.max())
-    nb = int(r.max()) + 1
-    ri = np.clip(r.astype(np.int32), 0, nb - 1)
-    keep = (r >= lunar_r) & (r <= rmax) & np.isfinite(a)
-    out = np.zeros((H, W), np.float32)
-    kr = ri[keep]
-    kv = a[keep].astype(np.float64)
-    n = kr.size
-    if n == 0:
-        return out
-    cnt = np.bincount(kr, minlength=nb)
-    # rang dans l'anneau = position dans le tri (anneau, valeur) − début de l'anneau
-    order = np.lexsort((kv, kr))          # tri primaire anneau, secondaire valeur
-    gpos = np.empty(n, dtype=np.int64)
-    gpos[order] = np.arange(n)
-    ring_start = np.concatenate(([0], np.cumsum(cnt)[:-1]))
-    rank = (gpos - ring_start[kr]) / np.maximum(cnt[kr] - 1, 1)   # [0,1] par anneau
-    # poids de confiance signal par anneau (anti-bruit du bord vide)
-    g = cnt > 0
-    mr = np.zeros(nb); std_r = np.zeros(nb)
-    mr[g] = np.bincount(kr, weights=kv, minlength=nb)[g] / cnt[g]
-    std_r[g] = np.sqrt(np.maximum(
-        np.bincount(kr, weights=kv * kv, minlength=nb)[g] / cnt[g] - mr[g] ** 2, 0.0))
-    floor = max(sig0 / red, 1e-6)         # bruit attendu dans l'image lissée
-    w = np.clip((std_r / floor - 2.0) / (5.0 - 2.0), 0.0, 1.0)    # bruit→0, signal→1
-    w = gaussian_filter1d(w, 4.0)
-    out[keep] = (rank * w[kr]).astype(np.float32)
-    return out
-
-
-def fnrgf(lum, cx, cy, lunar_r=0.0, order=8, smooth=8.0, denoise=2.0, rmax_px=0.0):
+def fnrgf(lum, cx, cy, lunar_r=0.0, order=8, smooth=8.0, denoise=2.0, rmax_px=0.0,
+          abort=None):
     """FNRGF — Fourier Normalizing Radial-Graded Filter (Druckmüllerová, Morgan &
     Habbal 2011). Moyenne ET écart-type locaux approchés par une série de Fourier
     azimutale d'ordre `order` → l'« attendu » suit les streamers : pas de lobes
@@ -424,6 +386,7 @@ def fnrgf(lum, cx, cy, lunar_r=0.0, order=8, smooth=8.0, denoise=2.0, rmax_px=0.
     a02 = binmean(val * val)
     cs, sn, cs2, sn2 = [], [], [], []
     for k in range(1, order + 1):
+        _ck(abort)
         ck = np.cos(k * ang); sk = np.sin(k * ang)
         cs.append(2.0 * binmean(val * ck));  sn.append(2.0 * binmean(val * sk))
         cs2.append(2.0 * binmean(val * val * ck)); sn2.append(2.0 * binmean(val * val * sk))
@@ -432,6 +395,7 @@ def fnrgf(lum, cx, cy, lunar_r=0.0, order=8, smooth=8.0, denoise=2.0, rmax_px=0.
     meanI  = a0[ri].copy()
     meanI2 = a02[ri].copy()
     for k in range(1, order + 1):
+        _ck(abort)
         ck = np.cos(k * th); sk = np.sin(k * th)
         meanI  += cs[k - 1][ri]  * ck + sn[k - 1][ri]  * sk
         meanI2 += cs2[k - 1][ri] * ck + sn2[k - 1][ri] * sk
@@ -452,7 +416,7 @@ def fnrgf(lum, cx, cy, lunar_r=0.0, order=8, smooth=8.0, denoise=2.0, rmax_px=0.
 
 # ── Détail tangentiel — ACHF simplifié (Druckmüller 2006) ─────────────────────────
 def tangential_detail(lum, cx, cy, lunar_r=0.0, arc_deg=8.0, strength=1.0,
-                      denoise=2.0, rmax_px=0.0):
+                      denoise=2.0, rmax_px=0.0, abort=None):
     """Masque flou LE LONG des arcs de cercle, soustrait de l'image.
 
     En espace polaire (r, θ), on floute uniquement selon θ (arc de `arc_deg`
@@ -474,9 +438,12 @@ def tangential_detail(lum, cx, cy, lunar_r=0.0, arc_deg=8.0, strength=1.0,
     rr = np.arange(nr, dtype=np.float32)[None, :]
     Y = cy + rr * np.sin(th)
     X = cx + rr * np.cos(th)
+    _ck(abort)                      # aller en polaire : rééchantillonnage lourd
     P = map_coordinates(a, [Y, X], order=1, mode="nearest").astype(np.float32)
     sig_th = max(1.0, na * float(arc_deg) / 360.0)
+    _ck(abort)
     Pb = gaussian_filter1d(P, sig_th, axis=0, mode="wrap")   # flou angulaire pur
+    _ck(abort)
     d = P - Pb
     if denoise > 0:   # coring : sous le plancher de bruit → 0 (pas de grain remonté)
         floor = float(denoise) * _noise_sigma(a)
@@ -490,6 +457,7 @@ def tangential_detail(lum, cx, cy, lunar_r=0.0, arc_deg=8.0, strength=1.0,
     dp = np.vstack([d, d[:1]])
     ang = np.arctan2(yy - cy, xx - cx)
     ang = np.where(ang < 0, ang + 2.0 * np.pi, ang) * (na / (2.0 * np.pi))
+    _ck(abort)                      # retour cartésien : second rééchantillonnage
     det = map_coordinates(dp, [ang, r], order=1, mode="nearest").astype(np.float32)
     return np.maximum(a + float(strength) * det, 0.0)
 
@@ -551,7 +519,7 @@ class ImageLoadWorker(QThread):
                 except Exception: pass
 
 
-# ── Worker de traitement (les quatre méthodes) ──────────────────────────────────
+# ── Worker de traitement (les trois méthodes) ──────────────────────────────────
 class CoronaWorker(QThread):
     progress = pyqtSignal(int, str)
     done     = pyqtSignal(object)
@@ -561,33 +529,36 @@ class CoronaWorker(QThread):
         super().__init__(parent)
         self.data = data
         self.p = params
+        self._abort = False
+
+    def abort(self): self._abort = True
+
+    def _aborted(self): return self._abort
 
     def run(self):
         try:
             p = self.p
+            ab = self._aborted
             chans = to_channels(self.data)
             lum = chans[0] if len(chans) == 1 else np.mean(chans, axis=0).astype(np.float32)
 
-            if p["method"] == "rhef":
-                self.progress.emit(20, "RHEF — égalisation par anneau…")
-                L = rhef(lum, p["cx"], p["cy"], p["lunar_r"], p["denoise"], p["rmax"])
-                self.progress.emit(85, "RHEF — fini.")
-            elif p["method"] == "fnrgf":
+            if p["method"] == "fnrgf":
                 self.progress.emit(20, "FNRGF — séries de Fourier azimutales…")
                 L = fnrgf(lum, p["cx"], p["cy"], p["lunar_r"], p["order"],
-                          p["smooth"], p["denoise"], p["rmax"])
+                          p["smooth"], p["denoise"], p["rmax"], abort=ab)
                 self.progress.emit(85, "FNRGF — fini.")
             elif p["method"] == "tangential":
                 self.progress.emit(20, "Détail tangentiel — espace polaire…")
                 L = tangential_detail(lum, p["cx"], p["cy"], p["lunar_r"],
                                       p["arc"], p["strength"], p["denoise"],
-                                      p["rmax"])
+                                      p["rmax"], abort=ab)
                 self.progress.emit(85, "Détail tangentiel — fini.")
             else:
                 self.progress.emit(15, "MGN…")
                 L = mgn(lum, p["scales"], p["k"], p["gamma"], p["h"], p["denoise"],
-                        progress=lambda v, m: self.progress.emit(v, m))
+                        progress=lambda v, m: self.progress.emit(v, m), abort=ab)
 
+            _ck(ab)
             if len(chans) == 1 or not p["color"]:
                 stacked = L
             else:
@@ -604,6 +575,7 @@ class CoronaWorker(QThread):
                 self.progress.emit(91, f"Couronne neutralisée "
                                        f"(balance R/V/B ×{g[0]:.3f}/{g[1]:.3f}/{g[2]:.3f}).")
 
+            _ck(ab)
             self.progress.emit(92, "Normalisation…")
             if p["method"] == "tangential":
                 # Tonalité du HDR PRÉSERVÉE : division par le max, aucune
@@ -612,44 +584,86 @@ class CoronaWorker(QThread):
                 hi = float(stacked.max())
                 out = np.clip(stacked / max(hi, 1e-6), 0.0, 1.0).astype(np.float32)
             else:
-                lo = float(np.percentile(stacked, 0.25))
-                hi = float(np.percentile(stacked, 99.75))
+                # Étirement et coude appliqués à la LUMINANCE seule, puis le même
+                # facteur à tous les canaux : les rapports R:V:B sont conservés.
+                # Appliqués canal par canal, un décalage de point noir ou un coude
+                # (tanh) inégal d'un canal à l'autre fausse la teinte, surtout là où
+                # un canal dépasse le coude avant les deux autres.
+                Ls = stacked if stacked.ndim == 2 else stacked.mean(axis=0)
+                lo = float(np.percentile(Ls, 0.25))
+                hi = float(np.percentile(Ls, 99.75))
                 if hi <= lo:
                     hi = lo + 1e-6
-                v = (stacked - lo) / (hi - lo)
-                # La sortie de MGN/RHEF/FNRGF est déjà bornée : le cramage vient
+                v = (Ls - lo) / (hi - lo)
+                # La sortie de MGN/FNRGF est déjà bornée : le cramage vient
                 # UNIQUEMENT de cet étirement sur P99,75, qui écrête tout ce qui
                 # dépasse — et ce qui dépasse est justement la couronne interne.
                 # Coude doux (tanh) au lieu de l'écrêtage : le modelé est conservé.
                 k = float(p.get("knee", 0.85))
                 if k >= 0.999:
-                    out = np.clip(v, 0.0, 1.0).astype(np.float32)
+                    Lo = np.clip(v, 0.0, 1.0)
                 else:
-                    out = np.clip(np.where(v <= k, v,
-                                           k + (1.0 - k) * np.tanh((v - k) / (1.0 - k))),
-                                  0.0, 1.0).astype(np.float32)
-            # ── Disque lunaire : noir pur ou gris du fond de ciel ─────────────
+                    Lo = np.clip(np.where(v <= k, v,
+                                          k + (1.0 - k) * np.tanh((v - k) / (1.0 - k))),
+                                 0.0, 1.0)
+                if stacked.ndim == 2:
+                    out = Lo.astype(np.float32)
+                else:
+                    f = np.where(Ls > 1e-9, Lo / np.maximum(Ls, 1e-9), 0.0)
+                    out = stacked * f[None, :, :]
+                    # Hors gamut : on réduit les trois canaux ensemble (la teinte
+                    # reste) au lieu d'écrêter chacun séparément (blanchiment).
+                    out = out / np.maximum(out.max(axis=0), 1.0)[None, :, :]
+                    out = np.clip(out, 0.0, 1.0).astype(np.float32)
+            # ── Disque lunaire : image d'origine, gris du fond de ciel ou noir ──
             # Les méthodes radiales forcent le disque à 0. Un noir absolu au
             # milieu d'un fond gris devient le point le plus contrasté de
-            # l'image : l'œil y va au lieu d'aller à la couronne. Le remplir au
-            # niveau du fond de ciel rend la Lune simplement silhouettée.
+            # l'image : l'œil y va au lieu d'aller à la couronne.
+            #  « orig » : le traitement ne touche que l'extérieur du disque ;
+            #             l'intérieur garde le HDR, à l'échelle de la sortie.
+            #  « fond »  : le disque est rempli au niveau du fond de ciel.
+            #  « noir »  : noir pur (comportement des méthodes radiales).
             lr = float(p.get("lunar_r", 0.0))
-            if p.get("disc_grey", True) and lr > 4:
+            mode = p.get("disc_mode", "orig")
+            if mode != "noir" and lr > 4:
                 H0, W0 = out.shape[-2], out.shape[-1]
                 gy = np.arange(H0, dtype=np.float32)[:, None]
                 gx = np.arange(W0, dtype=np.float32)[None, :]
                 rr = np.hypot(gx - p["cx"], gy - p["cy"])
                 lum_o = out if out.ndim == 2 else out.mean(axis=0)
-                ref = (rr > lr * 1.05) & (lum_o > 0)
-                if ref.any():
-                    lvl = float(np.percentile(lum_o[ref], 20.0))   # fond de ciel
-                    w = (1.0 - np.clip((rr - (lr - 8.0)) / 7.0, 0.0, 1.0)).astype(np.float32)
-                    ww = w if out.ndim == 2 else w[None, :, :]
-                    out = (out * (1.0 - ww) + lvl * ww).astype(np.float32)
-                    self.progress.emit(97, f"Disque lunaire ramené au niveau du "
-                                           f"fond de ciel ({lvl:.4f}).")
+                # Bord net, sur le cercle validé : un seul pixel d'anticrénelage.
+                # Un fondu plus large mélange l'intérieur avec le pied (flou) du
+                # limbe et dessine une bande collée au disque.
+                w = (1.0 - np.clip(rr - (lr - 1.0), 0.0, 1.0)).astype(np.float32)
+                ww = w if out.ndim == 2 else w[None, :, :]
+                if mode == "fond":
+                    ref = (rr > lr * 1.05) & (lum_o > 0)
+                    if ref.any():
+                        lvl = float(np.percentile(lum_o[ref], 20.0))   # fond de ciel
+                        out = (out * (1.0 - ww) + lvl * ww).astype(np.float32)
+                        self.progress.emit(97, f"Disque lunaire ramené au niveau du "
+                                               f"fond de ciel ({lvl:.4f}).")
+                elif p["method"] != "tangential":
+                    # Le détail tangentiel est nul sous le limbe : son disque EST
+                    # déjà l'image d'origine. Les autres méthodes l'ont écrasé ;
+                    # on le restitue, mis à l'échelle de la sortie sur l'anneau
+                    # juste à l'extérieur du limbe (raccord continu).
+                    ring = (rr >= lr) & (rr <= lr + 10.0) & (lum >= 1e-6)
+                    if ring.any():
+                        g = float(np.median(lum_o[ring] / lum[ring]))
+                        src = (np.stack(chans) if out.ndim == 3 else lum)
+                        out = (out * (1.0 - ww) + np.clip(src * g, 0.0, 1.0) * ww
+                               ).astype(np.float32)
+                        self.progress.emit(97, "Disque lunaire laissé tel quel "
+                                               "(image d'origine).")
             self.progress.emit(100, "Terminé.")
             self.done.emit(out)
+        except Aborted:
+            # Sortie volontaire : ni `done` ni `error`. On ne publie AUCUN
+            # résultat partiel — une couronne à demi traitée ressemble à une
+            # image valable, et serait enregistrée comme telle par erreur.
+            # C'est `finished` qui rend la main à l'interface.
+            pass
         except Exception as e:
             self.error.emit(str(e))
 
@@ -792,7 +806,7 @@ class CoronaWindow(QMainWindow):
         self._loader = None
         self._worker = None
         self._pixitem = None
-        self.cx = self.cy = 0.0       # centre (coords tableau), pour RHEF/FNRGF
+        self.cx = self.cy = 0.0       # centre (coords tableau), pour FNRGF/tangentiel
         self._H = self._W = 0
         self._overlay = []
 
@@ -819,16 +833,15 @@ class CoronaWindow(QMainWindow):
         mrow = QHBoxLayout()
         mrow.addWidget(QLabel("Méthode :"))
         self.cmb_method = QComboBox()
-        self.cmb_method.addItems(["RHEF (auto, pour GHS)",
-                                  "FNRGF (réglable)",
+        self.cmb_method.addItems(["FNRGF (réglable)",
                                   "MGN (multi-échelle)",
                                   "Détail tangentiel (ACHF)"])
         self.cmb_method.currentIndexChanged.connect(self._on_method_changed)
         mrow.addWidget(self.cmb_method)
         lv.addLayout(mrow)
 
-        # ── Groupe centre (méthodes radiales : RHEF / FNRGF / tangentiel) ─────
-        self.grp_center = QGroupBox("Centre — RHEF / FNRGF / tangentiel")
+        # ── Groupe centre (méthodes radiales : FNRGF / tangentiel) ─────
+        self.grp_center = QGroupBox("Centre — FNRGF / tangentiel")
         gn = QGridLayout(self.grp_center)
         b_auto = QPushButton("◎ Détecter le centre")
         b_auto.setToolTip("Reprend d'abord le cercle inscrit dans l'en-tête par "
@@ -929,37 +942,38 @@ class CoronaWindow(QMainWindow):
         gco.addWidget(self.spn_knee, 1, 1)
         gco.addWidget(QLabel("Neutraliser la couronne :"), 2, 0)
         self.spn_neutral = QDoubleSpinBox(); self.spn_neutral.setRange(0.0, 1.0)
-        self.spn_neutral.setSingleStep(0.1); self.spn_neutral.setValue(0.8)
+        self.spn_neutral.setSingleStep(0.1); self.spn_neutral.setValue(0.0)
         self.spn_neutral.setToolTip(
-            "La couronne K est physiquement BLANCHE : sa teinte est un artefact,\n"
-            "que Corona rend visible en remontant la couronne faible.\n"
-            "La désaturer maximise le RAPPORT de saturation avec les\n"
-            "protubérances rouges (Hα préservé) — la saturation absolue se\n"
-            "remonte ensuite d'un curseur. 0 = inchangé · 1 = neutre.")
+            "0 = les couleurs de l'image sont conservées (réglage par défaut).\n"
+            "Au-delà, on désature la couronne, physiquement BLANCHE, en préservant\n"
+            "le rouge Hα : cela maximise le RAPPORT de saturation avec les\n"
+            "protubérances, mais efface toute autre nuance de la couronne.\n"
+            "1 = couronne parfaitement neutre.")
         gco.addWidget(self.spn_neutral, 2, 1)
         self.chk_wb = QCheckBox("Retirer la dominante (balance des blancs)")
         self.chk_wb.setChecked(True)
         self.chk_wb.setToolTip("Égalise les canaux sur la couronne, en excluant les "
                                "pixels rouges pour ne pas blanchir les protubérances.")
         gco.addWidget(self.chk_wb, 3, 0, 1, 2)
-        self.chk_disc = QCheckBox("Disque lunaire au niveau du fond (pas noir)")
-        self.chk_disc.setChecked(True)
-        self.chk_disc.setToolTip(
-            "Les méthodes radiales forcent le disque à noir pur. Au milieu d'un\n"
-            "fond gris, ce noir absolu devient le point le plus contrasté de\n"
-            "l'image et capte le regard au détriment de la couronne.\n"
-            "Coché : le disque est ramené au niveau du fond de ciel — la Lune est\n"
-            "simplement silhouettée, comme à l'œil nu.\n"
-            "Décoché : noir pur (comportement d'origine).")
-        gco.addWidget(self.chk_disc, 4, 0, 1, 2)
+        self.cmb_disc = QComboBox()
+        self.cmb_disc.addItem("Disque : image d'origine (non traité)", "orig")
+        self.cmb_disc.addItem("Disque : au niveau du fond", "fond")
+        self.cmb_disc.addItem("Disque : noir pur", "noir")
+        self.cmb_disc.setToolTip(
+            "Ce que devient l'intérieur du disque lunaire (bord net sur le cercle).\n"
+            "• Image d'origine : le traitement ne s'applique qu'à l'extérieur ;\n"
+            "  le disque garde le HDR, sans rien d'ajouté.\n"
+            "• Au niveau du fond : gris uniforme — la Lune est silhouettée.\n"
+            "• Noir pur : comportement brut des méthodes radiales ; ce noir\n"
+            "  absolu capte le regard au détriment de la couronne.")
+        gco.addWidget(self.cmb_disc, 4, 0, 1, 2)
         self.chk_color = QCheckBox("Préserver la couleur")
         self.chk_color.setChecked(True)
         gco.addWidget(self.chk_color, 5, 0, 1, 2)
         lv.addWidget(grp_com)
 
         hint = QLabel("Centre = clic-glissé · Maj+molette = rayon lunaire · Ctrl+molette = "
-                      "rayon max. RHEF = aplatir (sans réglage) → GHS. Tangentiel = affûter "
-                      "les structures radiales (combo : RHEF, recharger, puis tangentiel).")
+                      "rayon max. Tangentiel = affûter les structures radiales.")
         hint.setWordWrap(True); hint.setStyleSheet("font-size:8pt; color:#888;")
         lv.addWidget(hint)
 
@@ -970,6 +984,12 @@ class CoronaWindow(QMainWindow):
         self.btn_save = QPushButton("Enregistrer + charger dans Siril")
         self.btn_save.setEnabled(False); self.btn_save.clicked.connect(self._save_load)
         lv.addWidget(self.btn_save)
+        self.btn_abort = QPushButton("⏹  Arrêter"); self.btn_abort.setEnabled(False)
+        self.btn_abort.setToolTip("Interrompt le filtre en cours. La réponse n'est pas\n"
+                                  "instantanée : les filtres sont vectorisés, l'arrêt est\n"
+                                  "examiné entre deux opérations, pas au milieu de l'une.")
+        self.btn_abort.clicked.connect(self._abort)
+        lv.addWidget(self.btn_abort)
         h.addWidget(left)
 
         right = QWidget()
@@ -994,12 +1014,11 @@ class CoronaWindow(QMainWindow):
         h.addWidget(right, stretch=1)
 
         # Détail tangentiel par défaut : c'est lui qui donne les meilleurs
-        # résultats, une fois le centre juste — et il l'est désormais, repris
-        # de l'en-tête plutôt que redétecté sur une image déjà traitée.
+        # résultats ; son centre est repris de l'en-tête.
         # Posé ici, une fois tous les groupes construits : le signal
         # currentIndexChanged déclenche alors _on_method_changed, qui affiche
         # les réglages du tangentiel et le groupe « Centre ».
-        self.cmb_method.setCurrentIndex(3)
+        self.cmb_method.setCurrentIndex(2)
 
         self.statusBar().showMessage("Chargement…")
 
@@ -1049,15 +1068,15 @@ class CoronaWindow(QMainWindow):
         self._draw_overlay()
 
     # =========================================================================
-    #  Méthode & centre (RHEF / FNRGF / tangentiel)
+    #  Méthode & centre (FNRGF / tangentiel)
     # =========================================================================
     def _on_method_changed(self, idx):
-        # 0 = RHEF, 1 = FNRGF, 2 = MGN, 3 = Détail tangentiel
-        is_radial = idx in (0, 1, 3)             # méthodes qui exigent le centre
+        # 0 = FNRGF, 1 = MGN, 2 = Détail tangentiel
+        is_radial = idx in (0, 2)             # méthodes qui exigent le centre
         self.grp_center.setVisible(is_radial)
-        self.grp_fnrgf.setVisible(idx == 1)
-        self.grp_mgn.setVisible(idx == 2)
-        self.grp_tang.setVisible(idx == 3)
+        self.grp_fnrgf.setVisible(idx == 0)
+        self.grp_mgn.setVisible(idx == 1)
+        self.grp_tang.setVisible(idx == 2)
         self._view.pick_enabled = is_radial
         self._draw_overlay()
 
@@ -1135,7 +1154,7 @@ class CoronaWindow(QMainWindow):
         for it in self._overlay:
             self._scene.removeItem(it)
         self._overlay.clear()
-        if self.data is None or self.cmb_method.currentIndex() not in (0, 1, 3):
+        if self.data is None or self.cmb_method.currentIndex() not in (0, 2):
             return
         sx = self.cx; sy = self._H - 1 - self.cy
         pen = QPen(QColor("#ff3333")); pen.setCosmetic(True); pen.setWidth(2)
@@ -1159,21 +1178,21 @@ class CoronaWindow(QMainWindow):
         if self.data is None:
             self._log("Aucune image.")
             return
-        method = ("rhef", "fnrgf", "mgn", "tangential")[self.cmb_method.currentIndex()]
+        method = ("fnrgf", "mgn", "tangential")[self.cmb_method.currentIndex()]
         params = {
             "method":  method,
             "denoise": self.spn_denoise.value(),
             "knee":    self.spn_knee.value(),
             "neutral":    self.spn_neutral.value(),
             "neutral_wb": self.chk_wb.isChecked(),
-            "disc_grey":  self.chk_disc.isChecked(),
+            "disc_mode":  self.cmb_disc.currentData(),
             "color":   self.chk_color.isChecked(),
             # MGN
             "scales": SCALE_PRESETS[self.cmb_scales.currentText()],
             "k":      self.spn_k.value(),
             "gamma":  self.spn_gamma.value(),
             "h":      self.spn_h.value(),
-            # RHEF / FNRGF / tangentiel
+            # FNRGF / tangentiel
             "cx": self.cx, "cy": self.cy,
             "lunar_r": float(self.spn_lunar.value()),
             "order":   self.spn_order.value(),
@@ -1186,10 +1205,7 @@ class CoronaWindow(QMainWindow):
         self.btn_apply.setEnabled(False)
         self.btn_save.setEnabled(False)
         self.prog.setValue(0)
-        if method == "rhef":
-            self._log(f"━━ RHEF (centre {self.cx:.0f},{self.cy:.0f}, "
-                      f"rayon {self.spn_lunar.value()})")
-        elif method == "fnrgf":
+        if method == "fnrgf":
             self._log(f"━━ FNRGF (centre {self.cx:.0f},{self.cy:.0f}, "
                       f"rayon {self.spn_lunar.value()}, ordre {self.spn_order.value()}, "
                       f"lissage {self.spn_rsmooth.value():.0f})")
@@ -1200,12 +1216,28 @@ class CoronaWindow(QMainWindow):
         else:
             self._log(f"━━ MGN (échelles {self.cmb_scales.currentText()}, "
                       f"k={params['k']:.2g}, γ={params['gamma']:.2g}, h={params['h']:.2g})")
+        self.btn_abort.setEnabled(True)
         self._worker = CoronaWorker(self.data, params)
         self._worker.progress.connect(lambda v, m: (self.prog.setValue(v), self._log(m)))
         self._worker.done.connect(self._on_done)
-        self._worker.error.connect(lambda e: (self._log(f"✗ {e}"),
-                                              self.btn_apply.setEnabled(True)))
+        self._worker.error.connect(lambda e: self._log(f"✗ {e}"))
+        # `finished` part dans tous les cas (fin, erreur, arrêt) : c'est lui qui
+        # rend la main, sinon un arrêt laisserait « Appliquer » grisé.
+        self._worker.finished.connect(self._on_worker_finished)
         self._worker.start()
+
+    def _abort(self):
+        if self._worker and self._worker.isRunning():
+            self._worker.abort()
+            self.btn_abort.setEnabled(False)
+            self._log("⏹ Arrêt demandé — fin de l'opération en cours…")
+
+    def _on_worker_finished(self):
+        self.btn_apply.setEnabled(True)
+        self.btn_abort.setEnabled(False)
+        if self._worker is not None and getattr(self._worker, "_abort", False):
+            self.prog.setValue(0)
+            self._log("⏹ Traitement interrompu — l'image précédente est conservée.")
 
     def _on_done(self, result):
         self.result = result
@@ -1243,12 +1275,19 @@ class CoronaWindow(QMainWindow):
         self.statusBar().showMessage(msg)
 
     def closeEvent(self, event):
-        # Un filtre est un seul appel numpy : il ne peut pas être interrompu en
-        # cours de route (11 à 34 s à 45 Mpx). Attendre quatre secondes puis
-        # détruire la fenêtre laissait donc un thread vivant derrière elle. On
-        # masque la fenêtre tout de suite, et on attend la fin réelle du calcul.
+        # On ne détruit JAMAIS la fenêtre avec un thread encore vivant derrière
+        # elle. On demande l'arrêt, on masque tout de suite pour que la
+        # fermeture paraisse immédiate, puis on attend la fin réelle.
+        #
+        # L'attente n'est pas nulle : les filtres sont vectorisés et l'arrêt
+        # n'est examiné qu'entre deux opérations (voir `_ck`). Elle vaut donc
+        # l'opération en cours, là où il fallait avant subir le filtre entier
+        # (11 à 34 s à 45 Mpx mesurés).
         busy = [w for w in (self._loader, self._worker) if w and w.isRunning()]
         if busy:
+            for w in busy:
+                if hasattr(w, "abort"):
+                    w.abort()
             self.hide()
             for w in busy:
                 w.wait()

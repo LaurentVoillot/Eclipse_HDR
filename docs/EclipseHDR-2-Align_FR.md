@@ -1,8 +1,8 @@
 # EclipseHDR-2-Align — alignement Soleil & Éclipse
 
 **Un seul outil, deux cibles.** Script Python pour Siril (`scripts/EclipseHDR-2-Align.py`, v1.0.0)
-qui remplace et unifie deux outils antérieurs : l'alignement multi-points de la surface
-solaire et le recalage des poses d'éclipse sur la Lune.
+qui réunit l'alignement multi-points de la surface solaire et le recalage des poses
+d'éclipse sur la Lune.
 
 | Mode | Pour quoi | Repère utilisé |
 |---|---|---|
@@ -132,12 +132,6 @@ Deux points importants pour la suite du traitement :
   [0,1] — Siril affiche en blanc tout flottant supérieur à 1. Ce diviseur est le même d'une
   exécution à l'autre, **donc d'une vitesse à l'autre** : la relation
   valeur ∝ pose × luminance survit à la phase 2, où le mode ☾ est lancé une fois par vitesse.
-
-  > Jusqu'à la v1.0.0 incluse, le diviseur était le maximum observé dans l'exécution en
-  > cours. Chaque vitesse avait donc le sien, et les masters n'étaient plus comparables
-  > entre eux (écart mesuré : ×29,6 sur un cas d'essai à deux vitesses). Le symptôme en
-  > aval était un message de FusionHDR accusant à tort les temps de pose. Si vous avez
-  > des masters produits par une version antérieure, refaites la phase 2.
 
 Le fichier `aligned_.seq` est écrit directement plutôt que via `convert`, afin qu'il ne
 référence **que** les images alignées, même si d'autres FITS traînent dans le dossier.

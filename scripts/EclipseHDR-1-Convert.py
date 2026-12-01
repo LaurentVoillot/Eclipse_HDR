@@ -37,6 +37,24 @@ Ce que fait le script
   4. y convertit les RAW en FITS **avec dématriçage**, via Siril, ce qui
      crée aussi la séquence `.seq` prête pour l'alignement.
 
+Enchaînement automatique (bouton « ⛓ »)
+---------------------------------------
+Fait en plus, pour chaque vitesse, ce que le guide décrit en phase 2 :
+  a. alignement sur la Lune, en ouvrant EclipseHDR-2-Align sur les FITS
+     qui viennent d'être créés (détection puis alignement sans clic ; pause
+     automatique si la détection est douteuse, ou si la case « Vérifier la
+     Lune » est cochée) ;
+  b. si l'alignement est allé jusqu'au bout — TOUTES les poses alignées —
+     empilement choisi d'après leur nombre (médiane, percentile ou
+     Winsorized, toujours -nonorm -32b) ;
+  c. rangement de `master_<vitesse>.fit` dans `masters/`, au même niveau que
+     les dossiers de vitesse.
+Arrêter l'alignement d'une vitesse arrête tout l'enchaînement. Une vitesse
+à une seule pose ne s'aligne ni ne s'empile : elle sert de master telle
+quelle. Ce bouton exige EclipseHDR-2-Align.py dans le même dossier ; ses
+dépendances (numpy, astropy, scipy, opencv-python) ne sont installées qu'à
+la première utilisation du bouton.
+
 Arborescence obtenue :
 
     totalité/
@@ -44,6 +62,7 @@ Arborescence obtenue :
       1-4000/         ← FITS + séquence de la vitesse 1/4000 s
       1-160/
       2s/
+      masters/        ← (enchaînement automatique) un master par vitesse
 
 Les RAW ne sont ni déplacés ni copiés : des liens temporaires sont posés
 dans le dossier cible le temps de la conversion, puis retirés.
@@ -63,6 +82,7 @@ import os
 import html
 import shutil
 import subprocess
+import importlib.util
 from fractions import Fraction
 
 try:
@@ -82,7 +102,7 @@ from PyQt6.QtWidgets import (
     QDoubleSpinBox, QProgressBar, QTextEdit, QFileDialog, QGroupBox,
     QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView
 )
-from PyQt6.QtCore import Qt, QThread, pyqtSignal, QSettings
+from PyQt6.QtCore import Qt, QThread, pyqtSignal, QSettings, QTimer
 from PyQt6.QtGui import QColor
 
 VERSION = "1.0.0"
@@ -434,6 +454,61 @@ class ConvertWorker(QThread):
         self.done.emit(n_ok, n, self._abort)
 
 
+def stack_command(n: int, out_name: str) -> list:
+    """Commande Siril d'empilement d'un niveau, choisie sur le NOMBRE de poses.
+
+    Mêmes règles que le guide (phase 2) : médiane pour 2-3 poses, rejet
+    percentile pour 4-6, rejet Winsorized à partir de 7. Toujours `-nonorm`
+    (toute normalisation casse la relation valeur ∝ pose × luminance dont la
+    fusion HDR dépend) et `-32b`. Jamais `sum`, `-maximize`, `-upscale`."""
+    tail = ["-nonorm", "-32b", f"-out={out_name}"]
+    if n <= 3:
+        return ["stack", "aligned_", "med"] + tail
+    if n <= 6:
+        return ["stack", "aligned_", "rej", "p", "0.2", "0.1"] + tail
+    return ["stack", "aligned_", "rej", "w", "3", "3"] + tail
+
+
+class StackWorker(QThread):
+    """Un niveau : empile `aligned_` (ou, pour une pose unique, la recopie) puis
+    range le master dans `masters/`."""
+    progress = pyqtSignal(str)
+    done     = pyqtSignal(bool, str)           # succès, message
+
+    def __init__(self, siril, folder, label, n, masters, single=None, parent=None):
+        super().__init__(parent)
+        self.siril = siril
+        self.folder = Path(folder)
+        self.label = label
+        self.n = n
+        self.masters = Path(masters)
+        self.single = single                    # chemin de la pose unique, sinon None
+
+    def run(self):
+        try:
+            self.masters.mkdir(parents=True, exist_ok=True)
+            dst = self.masters / f"master_{self.label}.fit"
+            if self.single is not None:
+                shutil.copy2(self.single, dst)
+                self.done.emit(True, f"master_{self.label}.fit (pose unique, recopiée)")
+                return
+            if not siril_safe_cmd(self.siril, f'cd "{self.folder.resolve()}"'):
+                self.done.emit(False, f"cd impossible : {self.folder}")
+                return
+            cmd = stack_command(self.n, f"master_{self.label}")
+            self.progress.emit("   " + " ".join(cmd))
+            ok = siril_safe_cmd(self.siril, *cmd)
+            made = [self.folder / f"master_{self.label}{e}" for e in (".fit", ".fits")]
+            made = [m for m in made if m.is_file()]
+            if not (ok and made):
+                self.done.emit(False, "l'empilement Siril n'a produit aucun master")
+                return
+            os.replace(made[0], dst)            # remplace un master précédent
+            self.done.emit(True, f"master_{self.label}.fit ({self.n} poses)")
+        except Exception as e:
+            self.done.emit(False, str(e))
+
+
 # ── Fenêtre principale ────────────────────────────────────────────────────────
 class ConvertWindow(QMainWindow):
 
@@ -449,6 +524,9 @@ class ConvertWindow(QMainWindow):
         self._unknown = []
         self._scan = None
         self._conv = None
+        self._chain = None          # état de l'enchaînement automatique
+        self._auto_run = False
+        self._align_mod = None
 
         self._build_ui()
         self._restore_settings()
@@ -535,9 +613,25 @@ class ConvertWindow(QMainWindow):
         lv.addWidget(hint)
 
         lv.addStretch()
+        self.chk_pause = QCheckBox("Vérifier la Lune avant chaque alignement")
+        self.chk_pause.setToolTip(
+            "Enchaînement automatique : après la détection, s'arrête pour que vous\n"
+            "contrôliez les cercles bleus avant d'aligner. Décoché, l'alignement\n"
+            "part seul — mais s'arrête de lui-même si une détection est douteuse\n"
+            "(limbe introuvable ou confiance rouge).")
+        lv.addWidget(self.chk_pause)
+        self.btn_auto = QPushButton("⛓  Enchaînement automatique")
+        self.btn_auto.setObjectName("BtnScan"); self.btn_auto.setEnabled(False)
+        self.btn_auto.setToolTip(
+            "Convertit la sélection, puis pour chaque vitesse : alignement sur la\n"
+            "Lune (EclipseHDR-2-Align), empilement selon le nombre de poses, et\n"
+            "rangement du master dans « masters/ » à côté des dossiers de vitesse.\n"
+            "Arrêter l'alignement d'une vitesse arrête tout l'enchaînement.")
+        self.btn_auto.clicked.connect(lambda: self._convert(chain=True))
+        lv.addWidget(self.btn_auto)
         self.btn_go = QPushButton("▶  Convertir la sélection")
         self.btn_go.setObjectName("BtnGo"); self.btn_go.setEnabled(False)
-        self.btn_go.clicked.connect(self._convert)
+        self.btn_go.clicked.connect(lambda: self._convert())
         lv.addWidget(self.btn_go)
         self.btn_abort = QPushButton("⏹  Arrêter")
         self.btn_abort.setEnabled(False); self.btn_abort.clicked.connect(self._abort_all)
@@ -614,7 +708,7 @@ class ConvertWindow(QMainWindow):
         if not files:
             self._log(f"Aucun fichier convertible dans {raw_dir}.")
             return
-        self.btn_scan.setEnabled(False); self.btn_go.setEnabled(False)
+        self.btn_scan.setEnabled(False); self._set_go(False)
         self.btn_abort.setEnabled(True); self.prog.setValue(0)
         self._log(f"━━ Analyse de {len(files)} fichier(s) dans {raw_dir}")
         if not shutil.which("exiftool"):
@@ -641,7 +735,7 @@ class ConvertWindow(QMainWindow):
         if self._unknown:
             self._log(f"⚠ {len(self._unknown)} fichier(s) sans temps de pose lisible — "
                       "non rangés (installez exiftool, ou traitez-les à part).")
-        self.btn_go.setEnabled(bool(self._groups))
+        self._set_go(bool(self._groups))
 
     def _refresh_table(self):
         self.table.blockSignals(True)
@@ -680,7 +774,7 @@ class ConvertWindow(QMainWindow):
     # =========================================================================
     #  Conversion
     # =========================================================================
-    def _convert(self):
+    def _convert(self, chain=False):
         groups = self._selected_groups()
         if not groups:
             self._log("Aucun groupe coché.")
@@ -691,6 +785,15 @@ class ConvertWindow(QMainWindow):
         except Exception as e:
             self._log(f"✗ Dossier de sortie : {e}")
             return
+        if chain and not self._align_path().is_file():
+            self._log(f"✗ EclipseHDR-2-Align.py introuvable à côté de ce script "
+                      f"({self._align_path().parent}). L'enchaînement en a besoin : "
+                      "copiez les cinq scripts dans le même dossier.")
+            return
+        self._auto_run = bool(chain)
+        self._run_groups = groups
+        self._run_out = out_root
+        self._run_prefix = self.ed_prefix.text().strip()
         params = {
             "groups":     groups,
             "out_root":   str(out_root),
@@ -700,7 +803,7 @@ class ConvertWindow(QMainWindow):
             "set32":      self.chk_32.isChecked(),
             "purge_all":  self.chk_purge.isChecked(),
         }
-        self.btn_go.setEnabled(False); self.btn_scan.setEnabled(False)
+        self._set_go(False); self.btn_scan.setEnabled(False)
         self.btn_abort.setEnabled(True); self.prog.setValue(0)
         self._log(f"━━ Conversion de {len(groups)} vitesse(s) → {out_root}")
         siril_safe_log(self.siril,
@@ -716,20 +819,173 @@ class ConvertWindow(QMainWindow):
         self.prog.setValue(100)
         if aborted:
             self._log(f"⏹ Interrompu : {n_ok}/{n} vitesse(s) traitée(s).")
+            self._auto_run = False
             return
         msg = f"✓ Terminé : {n_ok}/{n} vitesse(s) converties."
         self._log(msg)
         siril_safe_log(self.siril, f"EclipseHDR-1-Convert — {msg}")
-        if n_ok:
+        if self._auto_run:
+            self._auto_run = False
+            self._auto_begin()
+        elif n_ok:
             self._log("→ Dans Siril : Ouvrir une séquence dans le sous-dossier voulu, "
                       "ou lancez EclipseHDR-2-Align dessus.")
 
+    # =========================================================================
+    #  ⛓  Enchaînement automatique : Align → empilement → masters/
+    # =========================================================================
+    def _set_go(self, on):
+        self.btn_go.setEnabled(bool(on)); self.btn_auto.setEnabled(bool(on))
+
+    def _align_path(self):
+        return Path(__file__).resolve().with_name("EclipseHDR-2-Align.py")
+
+    def _load_align(self):
+        """Importe EclipseHDR-2-Align.py (nom à tirets : pas d'`import` ordinaire).
+
+        À la première fois, ses dépendances (opencv…) peuvent s'installer : c'est
+        pourquoi l'import n'est fait qu'au moment où on en a besoin."""
+        if self._align_mod is None:
+            self._log("Chargement d'EclipseHDR-2-Align (la première fois, ses "
+                      "dépendances peuvent s'installer — patientez)…")
+            QApplication.processEvents()
+            spec = importlib.util.spec_from_file_location(
+                "eclipsehdr_align", str(self._align_path()))
+            mod = importlib.util.module_from_spec(spec)
+            sys.modules["eclipsehdr_align"] = mod
+            spec.loader.exec_module(mod)
+            self._align_mod = mod
+        return self._align_mod
+
+    def _auto_begin(self):
+        queue = []
+        for g in self._run_groups:
+            label = g["label"]
+            base = f"{self._run_prefix}{label}" if self._run_prefix else label
+            folder = self._run_out / label
+            files = sorted(folder.glob(f"{base}_*.fit")) + \
+                    sorted(folder.glob(f"{base}_*.fits"))
+            if files:
+                queue.append({"label": label, "folder": folder, "files": files})
+        if not queue:
+            self._log("✗ Aucune vitesse convertie : rien à enchaîner.")
+            return
+        self._chain = {"queue": queue, "total": len(queue), "done": [], "stopped": None,
+                       "masters": self._run_out / "masters", "win": None, "cur": None,
+                       "stack": None}
+        self._set_go(False); self.btn_scan.setEnabled(False)
+        self.btn_abort.setEnabled(True)
+        self._log(f"━━ Enchaînement : {len(queue)} vitesse(s) → {self._chain['masters']}")
+        self._auto_next()
+
+    def _auto_next(self):
+        c = self._chain
+        if c is None:
+            return
+        if c["stopped"] or not c["queue"]:
+            self._auto_end(); return
+        item = c["queue"].pop(0)
+        c["cur"] = item
+        n = len(item["files"])
+        idx = c["total"] - len(c["queue"])
+        self._log(f"━━ [{idx}/{c['total']}] {item['label']} — {n} pose(s)")
+        if n == 1:
+            self._log("   Une seule pose : ni alignement ni empilement, elle sert de master.")
+            self._auto_stack(item, single=str(item["files"][0]))
+            return
+        try:
+            mod = self._load_align()
+            win = mod.AlignWindow(self.siril, autoload=False)
+        except Exception as e:
+            self._log(f"✗ Impossible de charger EclipseHDR-2-Align : {e}")
+            c["stopped"] = item["label"]; self._auto_end(); return
+        c["win"] = win
+        win.chain_finished.connect(self._on_align_finished)
+        win.show(); win.raise_()
+        win.start_chain([str(f) for f in item["files"]], str(item["folder"]),
+                        pause=self.chk_pause.isChecked())
+
+    def _on_align_finished(self, ok):
+        c = self._chain
+        if c is None:
+            return
+        item = c["cur"]
+        win = c.get("win"); c["win"] = None
+        if win is not None:
+            QTimer.singleShot(0, win.close)      # hors du slot : le thread finit d'abord
+        seq_ok = (item["folder"] / "aligned_.seq").is_file()
+        if c["stopped"] or not ok or not seq_ok:
+            c["stopped"] = c["stopped"] or item["label"]
+            self._log(f"⏹ Alignement de {item['label']} arrêté ou incomplet — "
+                      "enchaînement interrompu (pas d'empilement).")
+            self._auto_end(); return
+        self._log(f"✓ {item['label']} : alignement terminé.")
+        self._auto_stack(item, single=None)
+
+    def _auto_stack(self, item, single):
+        c = self._chain
+        n = len(item["files"])
+        w = StackWorker(self.siril, item["folder"], item["label"], n,
+                        c["masters"], single=single)
+        c["stack"] = w
+        w.progress.connect(self._log)
+        w.done.connect(self._on_stack_done)
+        w.start()
+
+    def _on_stack_done(self, ok, msg):
+        c = self._chain
+        if c is None:
+            return
+        item = c["cur"]
+        if not ok:
+            c["stopped"] = item["label"]
+            self._log(f"✗ {item['label']} : {msg} — enchaînement interrompu.")
+            self._auto_end(); return
+        c["done"].append(item["label"])
+        self._log(f"✓ {item['label']} → masters/{msg}")
+        QTimer.singleShot(0, self._auto_next)
+
+    def _auto_end(self):
+        c = self._chain
+        if c is None:
+            return
+        self._chain = None
+        w = c.get("stack")
+        if w is not None and w.isRunning():
+            w.wait()
+        if c["done"]:
+            # La phase 3 se fait depuis masters/ : on y positionne Siril.
+            siril_safe_cmd(self.siril, f'cd "{c["masters"].resolve()}"')
+        k, tot = len(c["done"]), c["total"]
+        if c["stopped"]:
+            left = [i["label"] for i in c["queue"]]
+            self._log(f"⏹ Enchaînement arrêté à «{c['stopped']}» : {k}/{tot} master(s) "
+                      f"dans masters/." + (f" Non traité : {', '.join(left)}." if left else ""))
+        else:
+            self._log(f"✓ Enchaînement terminé : {k}/{tot} master(s) dans {c['masters']}")
+            self._log("→ Siril est positionné dans masters/ : phase 3 "
+                      "(EclipseHDR-2-Align, ☾ Éclipse → Ajouter → Dossier).")
+            siril_safe_log(self.siril, f"EclipseHDR-1-Convert — enchaînement : {k}/{tot} masters.")
+        self.prog.setValue(100)
+        self._set_idle()
+
     def _set_idle(self):
+        if self._chain is not None:       # enchaînement en cours : on reste « occupé »
+            self.btn_abort.setEnabled(True)
+            return
         self.btn_scan.setEnabled(True)
         self.btn_abort.setEnabled(False)
-        self.btn_go.setEnabled(bool(self._groups))
+        self._set_go(bool(self._groups))
 
     def _abort_all(self, wait: bool = False):
+        c = self._chain
+        if c is not None:
+            c["stopped"] = c["stopped"] or (c["cur"]["label"] if c["cur"] else "?")
+            if c.get("win") is not None:
+                c["win"].close()          # → chain_finished(False)
+            if not wait:
+                self._log("⏹ Arrêt demandé — l'empilement en cours (s'il y en a un) "
+                          "se termine avant l'arrêt.")
         for w in (self._scan, self._conv):
             if w and w.isRunning():
                 w.abort()
@@ -753,6 +1009,7 @@ class ConvertWindow(QMainWindow):
         self.ed_raw.setText(st.value("raw_dir", ""))
         self.ed_out.setText(st.value("out_dir", ""))
         self.ed_prefix.setText(st.value("prefix", ""))
+        self.chk_pause.setChecked(str(st.value("auto_pause", "false")).lower() == "true")
 
     def closeEvent(self, event):
         self._abort_all(wait=True)
@@ -761,6 +1018,7 @@ class ConvertWindow(QMainWindow):
         st.setValue("raw_dir", self.ed_raw.text())
         st.setValue("out_dir", self.ed_out.text())
         st.setValue("prefix", self.ed_prefix.text())
+        st.setValue("auto_pause", self.chk_pause.isChecked())
         super().closeEvent(event)
 
 

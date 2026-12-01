@@ -76,11 +76,39 @@ a rien à empiler : **sautez la phase 2** et passez de la phase 1 à la [phase
 - **Siril 1.3+** avec le support des scripts Python (`sirilpy`).
   *Les commandes de ce guide ont été vérifiées sur **Siril 1.4.4**.*
 - Les scripts dans le dossier de scripts de Siril (`~/siril/scripts/`).
-- **`exiftool`** si vous shootez en **CR3** (Canon R5/R6/R7…) ou autre conteneur récent :
+- **`exiftool`** si vous shootez en **CR3** (Canon R5/R6/R7…) ou autre conteneur récent.
+  Sans lui, `exifread` couvre déjà CR2, NEF, ARW, DNG, ORF, RAF…
+  L'installation dépend du système :
+
+  **macOS** (avec [Homebrew](https://brew.sh)) :
   ```bash
   brew install exiftool
   ```
-  Sans lui, `exifread` couvre déjà CR2, NEF, ARW, DNG, ORF, RAF…
+
+  **Windows** — au choix :
+  ```powershell
+  winget install OliverBetz.ExifTool
+  ```
+  ou, sans gestionnaire de paquets : télécharger le *Windows Executable* sur
+  <https://exiftool.org>, le décompresser, **renommer `exiftool(-k).exe` en
+  `exiftool.exe`**, puis placer ce fichier **et le dossier `exiftool_files`
+  qui l'accompagne** dans un dossier présent dans la variable `PATH`
+  (par exemple `C:\Windows`). Le dossier `exiftool_files` doit rester à côté de
+  l'exécutable, sinon `exiftool` ne démarre pas.
+
+  **Linux** — selon la distribution :
+  ```bash
+  sudo apt install libimage-exiftool-perl     # Debian, Ubuntu, Mint
+  sudo dnf install perl-Image-ExifTool        # Fedora
+  sudo pacman -S perl-image-exiftool          # Arch, Manjaro
+  ```
+
+  **Vérifier** l'installation, dans un terminal (PowerShell sous Windows) :
+  ```bash
+  exiftool -ver
+  ```
+  Un numéro de version s'affiche. **Fermez et relancez Siril ensuite** : il
+  hérite du `PATH` au moment de son démarrage et ne verrait pas l'outil sinon.
 
 ### Passer Siril en 32 bits — **indispensable**
 
@@ -157,11 +185,56 @@ sans les recaler sur elle, chaque master mélange « protubérance au début » 
 à la fin » → une **morsure sombre définitive** dans le master. Aucune fusion en aval ne
 peut la rattraper : l'information est détruite.
 
+### Raccourci : l'enchaînement automatique
+
+Dans `EclipseHDR-1-Convert.py`, le bouton **⛓ Enchaînement automatique** (à la place de
+*Convertir la sélection*) fait toute cette phase à votre place. Après la conversion, pour
+chaque vitesse :
+
+1. ouvre `EclipseHDR-2-Align` sur les FITS qui viennent d'être créés, détecte la Lune et
+   aligne, sans clic ;
+2. **si l'alignement est allé jusqu'au bout** (toutes les poses alignées), empile selon le
+   nombre de poses — mêmes règles que le tableau d'empilement plus bas ;
+3. range `master_<vitesse>.fit` dans `masters/`, au même niveau que les dossiers de vitesse.
+
+À la fin, Siril est déjà positionné dans `masters/` : passez directement à la
+[phase 3](#phase-3--co-alignement-des-masters).
+
+À savoir :
+
+- **Pause automatique.** Si la détection est douteuse (limbe introuvable, ou confiance en
+  rouge sur au moins une pose), la fenêtre d'Align reste ouverte : vérifiez les cercles
+  bleus, corrigez, puis cliquez *Aligner sur la Lune*. La case **Vérifier la Lune avant
+  chaque alignement** impose cette pause à chaque vitesse.
+- **Arrêter = tout arrêter.** *⏹ Arrêter* dans Align, ou la fermeture de sa fenêtre, interrompt
+  l'enchaînement : rien n'est empilé pour cette vitesse ni pour les suivantes. Les masters
+  déjà faits restent dans `masters/`. Un alignement arrêté en cours de route laisse des
+  `aligned_*.fit` et un `aligned_.seq` **partiels** : ils ne servent pas de preuve de
+  réussite, l'enchaînement ne se fie qu'au fait que *toutes* les poses ont été alignées.
+- **Une seule pose pour une vitesse** : ni alignement ni empilement, la pose convertie est
+  recopiée comme master.
+- **`EclipseHDR-2-Align.py` doit être dans le même dossier que `EclipseHDR-1-Convert.py`.**
+  À la première utilisation du bouton, ses dépendances (dont `opencv-python`) peuvent
+  s'installer : patientez.
+
+Vous préférez garder la main vitesse par vitesse ? La procédure manuelle suit.
+
 ### Pour chaque dossier de vitesse
 
-1. Dans Siril, ouvrez la séquence du dossier (ex. `1-160/`).
+1. Dans Siril, **définissez le dossier de la vitesse comme répertoire de travail (*home*)**
+   (ex. `1-160/`) : bouton *Home* (icône maison) de la barre d'en-tête, ou dans la console :
+   ```
+   cd "/chemin/vers/totalité/1-160"
+   ```
+   (guillemets si le chemin contient des espaces). Puis chargez la séquence du dossier.
+   Le *home* compte : l'alignement écrit `aligned_*.fit` dans ce dossier (par défaut), et la commande
+   `stack aligned_` de l'étape 5 les cherche **là** — avec un autre *home*, elle ne trouve
+   rien.
 2. Lancez **`EclipseHDR-2-Align.py`** → mode **☾ Éclipse — Lune (inter-poses)**.
    La séquence courante se charge automatiquement.
+   > 💡 **Le bouton vert est toujours la prochaine étape** : *Ajouter* tant que la liste est
+   > vide, puis *Détecter la Lune*, puis *Aligner sur la Lune*. C'est un guide, pas une
+   > contrainte : rien n'est bloqué.
 3. **↻ Détecter la Lune (toutes)**, puis vérifiez les cercles bleus (surtout sur les
    confiances orange/rouge). Corrigez au clic-glissé si besoin.
 4. **▶ Aligner sur la Lune** → produit `aligned_*.fit` + `aligned_.seq`.
@@ -230,7 +303,18 @@ avion ou satellite qui traverse).
 > une même zone non saturée de la couronne : si le rapport des valeurs ne colle pas au
 > rapport des `EXPTIME`, c'est qu'une normalisation s'est glissée quelque part.
 
-Répétez pour chaque vitesse. Rassemblez les masters dans un dossier `masters/`.
+Répétez pour chaque vitesse.
+
+**Rassemblez ensuite les masters dans un même dossier** — créez `masters/` à côté des
+dossiers de vitesse, et déplacez-y chaque `master_<vitesse>.fit` (Siril l'a écrit dans
+le dossier de la vitesse, son *home* du moment). La phase 3 en dépend : voir ci-dessous.
+
+```
+totalité/
+  raw/
+  1-4000/  1-1000/  1-160/  2s/
+  masters/   ← master_1-4000.fit, master_1-1000.fit, master_1-160.fit, master_2s.fit
+```
 
 ---
 
@@ -239,17 +323,27 @@ Répétez pour chaque vitesse. Rassemblez les masters dans un dossier `masters/`
 **Outil : `EclipseHDR-2-Align.py` (mode ☾ Éclipse)**
 
 > **Phase 2 sautée ?** Vos poses converties tiennent lieu de masters. La phase 1 en a mis
-> une par dossier de vitesse : ajoutez-les avec *Ajouter → FITS*, dossier par dossier, ou
-> rassemblez-les d'abord dans un même dossier et utilisez *Ajouter → Dossier*. Tout le
-> reste de cette phase est identique.
+> une par dossier de vitesse : **copiez-les d'abord dans un même dossier `masters/`**
+> (voir le prérequis ci-dessous), puis utilisez *Ajouter → Dossier*. Tout le reste de
+> cette phase est identique.
 
 Les masters de vitesses différentes ne sont pas cadrés pareil. Il faut les recaler entre
 eux — et le seul repère commun entre une pose « diamant » et une pose « couronne pleine »
 est le **disque lunaire** (la corrélation classique de Siril échoue : le contenu diffère
 trop d'un niveau à l'autre).
 
-1. `EclipseHDR-2-Align.py` → mode **☾ Éclipse**.
-2. **Ajouter → FITS** : sélectionnez tous les masters.
+> ⚠️ **Prérequis : tous les masters dans le même dossier** (`masters/`, voir fin de la
+> phase 2). C'est indispensable : l'alignement écrit ses `aligned_*.fit` — et
+> `aligned_.seq` — dans le dossier de la **première** pose de la liste. Avec des masters
+> éparpillés dans les dossiers de vitesse, les résultats iraient dans l'un d'eux, à côté
+> des `aligned_*.fit` de la phase 2 — mêmes noms, donc des **fichiers écrasés**.
+> Ne mettez dans `masters/` que les masters : « Ajouter → Dossier » prend *tous* les
+> FITS qu'il y trouve, y compris d'anciens `aligned_*.fit` d'un essai précédent.
+
+1. Dans Siril, définissez **`masters/` comme répertoire de travail (*home*)** :
+   `cd "/chemin/vers/totalité/masters"`.
+2. `EclipseHDR-2-Align.py` → mode **☾ Éclipse**, puis **Ajouter → Dossier** et choisissez
+   `masters/` (ou **Ajouter → FITS** et sélectionnez-les tous).
 3. **↻ Détecter la Lune (toutes)** — la détection s'adapte automatiquement
    (centroïde du disque enclos pour les poses lumineuses, ajustement de limbe par RANSAC
    pour le diamant).
@@ -258,7 +352,7 @@ trop d'un niveau à l'autre).
    niveaux d'un même bracket).
 5. **▶ Aligner sur la Lune**.
 
-**Résultat :** `aligned_00001.fit …` — `EXPTIME` préservé dans les en-têtes, et valeurs
+**Résultat :** `aligned_00001.fit …` dans `masters/` — `EXPTIME` préservé dans les en-têtes, et valeurs
 divisées par une **constante du format** (65535 pour les FITS 16 bits). Ce diviseur étant
 le même à chaque exécution, les masters restent comparables entre vitesses : c'est la
 condition pour que FusionHDR lise les bons rapports.
@@ -280,9 +374,7 @@ condition pour que FusionHDR lise les bons rapports.
 > chaque pose recalée (`MOONX`, `MOONY`, `MOONR`), FusionHDR le recopie dans le HDR, et
 > Corona comme EclipseHDR-5-Composite le reprennent tels quels — plus besoin de « Détecter le
 > centre ». Siril conserve ces mots-clés au chargement et à l'enregistrement, la voie
-> *⟳ Image Siril* les transmet donc aussi.
-> Le journal de FusionHDR le confirme ; s'il signale l'inverse, c'est que les poses
-> viennent d'un alignement antérieur à cette version — refaites la phase 3.
+> *⟳ Image Siril* les transmet donc aussi. Le journal de FusionHDR le confirme.
 
 ### Réglages
 
@@ -323,23 +415,18 @@ puis on prend l'**union** des N époques (aucune protubérance n'est érodée, a
 
 **Outil : `EclipseHDR-4-Corona.py`**
 
-Quatre méthodes. **Le détail tangentiel est le défaut** : c'est lui qui donne les
-meilleurs résultats, maintenant que le centre est juste.
+Trois méthodes. **Le détail tangentiel est le défaut** : c'est lui qui donne les
+meilleurs résultats.
 
 | Méthode | Principe | Quand l'utiliser |
 |---|---|---|
 | **Détail tangentiel (ACHF)** *(défaut)* | flou le long des arcs, soustrait → seules les structures **radiales** ressortent | **par défaut** — n'amplifie que ce qui dépasse le plancher de bruit, et préserve la tonalité du HDR |
 | **MGN** | normalisation locale multi-échelle | repli quand le centre n'est pas fiable : il ne l'utilise pas |
-| **RHEF** | égalisation d'histogramme par anneau, sans réglage | champ à bon SNR, jusqu'au bord |
-| **FNRGF** | (I − moyenne)/σ par séries de Fourier azimutales | idem, avec un ordre réglable |
+| **FNRGF** | (I − moyenne)/σ par séries de Fourier azimutales, ordre réglable | champ à bon SNR, jusqu'au bord |
 
-> **Retour de terrain, et pourquoi il a changé deux fois.** Le détail tangentiel, RHEF et
-> FNRGF sont des méthodes **radiales** : elles partent du centre du disque. Tant qu'il
-> fallait le détecter sur une image déjà traitée, il était souvent faux, et leurs
-> résultats décevants — MGN, purement local, semblait alors le meilleur. Depuis que le
-> cercle est repris de l'en-tête (phase 4), **le tangentiel reprend l'avantage**.
-> RHEF et FNRGF restent à écarter quand la couronne externe est noyée dans le bruit :
-> l'égalisation l'étire alors à plein contraste, centre juste ou non.
+> Le détail tangentiel et FNRGF sont des méthodes **radiales** : elles partent du centre
+> du disque, repris de l'en-tête (phase 4). FNRGF est à écarter quand la couronne externe
+> est noyée dans le bruit : la normalisation l'étire alors à plein contraste.
 
 ### Marche à suivre (détail tangentiel)
 
@@ -351,8 +438,8 @@ meilleurs résultats, maintenant que le centre est juste.
    Maj+molette (rayon). Un rayon trop grand mange la couronne interne.
 
 > C'est le point qui conditionne tout le reste : un centre faux donne un résultat
-> médiocre sans jamais le signaler. Si l'en-tête ne porte pas le cercle, refaites la
-> phase 4 — et au besoin la phase 3.
+> médiocre sans jamais le signaler.
+
 3. **Rayon max couronne** : Ctrl+molette jusqu'à ce que le cercle ambré pointillé englobe
    juste la couronne visible → les coins bruités passent en noir.
 4. Arc **8°**, force **1,0–2,0**.
@@ -364,7 +451,7 @@ Le groupe *Centre* disparaît : MGN est purement local, il n'utilise ni centre n
 Réglez **Échelles** (Standard), **Contraste k** (0,7) et **Global ↔ détail h** (0,7) —
 voir l'annexe A5.
 
-> 💡 Combinaison possible si le SNR le permet : **RHEF** (aplatir) → enregistrer → recharger
+> 💡 Combinaison possible si le SNR le permet : **FNRGF** (aplatir) → enregistrer → recharger
 > → **Détail tangentiel** (affûter) → GHS.
 
 ---
@@ -453,23 +540,17 @@ Deux points de terrain :
 | **Paliers / niveaux concentriques** | poses discordantes (EXIF arrondis, capteur non linéaire, ciel variable) | mode **Zones**, calibration croisée, marge 20 → 40 px |
 | **Terrasses dans la couronne faible** | chaîne en 16 bits | `set32bits` **avant** l'empilement, puis tout refaire depuis la phase 2 |
 | **Cœur cramé, sans modelé** | écrêtage dur en sortie | **Coude** 0,85 → 0,70 |
-| **Image toute blanche dans Siril** | masters 16 bits enregistrés en flottant > 1 | géré par EclipseHDR-2-Align (division par une constante du format : 65535 en 16 bits) |
-| **« Détecter le centre » ne trouve rien** | la détection porte sur une image déjà traitée, où un *rayon max couronne* laisse un cercle parfait plus net que le limbe | le cercle voyage désormais dans l'en-tête (`MOONX`/`MOONY`/`MOONR`) : Align ☾ l'écrit, FusionHDR le recopie, Corona le lit. Refaites la phase 3 si le journal le dit absent |
 | **Coins bruités après Corona** | égalisation d'un champ sans signal | **Rayon max couronne**, ou méthode Détail tangentiel |
-| **Rendu « marbré », fond gris** | RHEF/FNRGF sur un champ dominé par le bruit | passer au **Détail tangentiel** |
+| **Rendu « marbré », fond gris** | FNRGF sur un champ dominé par le bruit | passer au **Détail tangentiel** |
 | **Protubérances qui disparaissent au stretch** | le GHS écrase la chrominance | GHS **mode luminance** + saturation ×2 dans le composite |
-| **Couronne proche « amplifiée »** | corrigé en v1.2 (potentiel anti-trous) | vérifier qu'on utilise bien `EclipseHDR-3-FusionHDR.py` |
-| **« Directory not found » dans Siril** | chemin contenant des espaces | corrigé (chemins entre guillemets) partout |
 
 ---
 
 ## Notes et limites
 
 - **Les scripts sont numérotés dans l'ordre de la chaîne** (`EclipseHDR-1-` à
-  `EclipseHDR-5-`). Les versions antérieures (`FusionHDR.py`, `FusionHDR_v1.1.py`,
-  `Corona.py`) ont été retirées : leurs modes sont tous repris dans
-  `EclipseHDR-3-FusionHDR.py` et `EclipseHDR-4-Corona.py`, qui les proposent côte à côte
-  dans le même écran — vous pouvez donc toujours comparer les méthodes sur les mêmes
+  `EclipseHDR-5-`). `EclipseHDR-3-FusionHDR.py` et `EclipseHDR-4-Corona.py` proposent leurs
+  modes côte à côte dans le même écran : vous pouvez comparer les méthodes sur les mêmes
   données, sans changer de script.
 - **EclipseHDR-5-Composite est encore en v0.1** — les niveaux sont à ajuster à l'œil, il n'y a pas de
   vérité radiométrique.
@@ -530,6 +611,15 @@ sa plage, et **ce qui change si vous l'augmentez ou le diminuez**.
 | **Passer Siril en 32 bits** | décoché | ⬆ double la taille des FITS **sans gain** (les RAW sont en 14 bits). À activer **avant l'empilement**, pas ici. |
 | **Vider le dossier cible** ⚠ | décoché | Supprime tous les `.fit/.fits/.seq` du sous-dossier. Sans lui, un groupe contenant des FITS étrangers est **ignoré** plutôt que corrompu. |
 
+### Boutons
+
+| Bouton | Effet |
+|---|---|
+| **▶ Convertir la sélection** | Conversion seule, vitesse par vitesse. La suite (alignement, empilement) reste à faire à la main — phase 2. |
+| **⛓ Enchaînement automatique** | Convertit, puis pour chaque vitesse : alignement sur la Lune → empilement choisi d'après le nombre de poses → `master_<vitesse>.fit` dans `masters/`. Voir *Raccourci* en phase 2. Exige `EclipseHDR-2-Align.py` dans le même dossier. |
+| **☐ Vérifier la Lune avant chaque alignement** | Utilisé par l'enchaînement. Décochée (défaut), l'alignement part seul si la détection est fiable et s'arrête de lui-même sinon. Cochée, pause à chaque vitesse pour contrôler les cercles. |
+| **⏹ Arrêter** | Interrompt la conversion ; pendant l'enchaînement, arrête tout (l'empilement en cours se termine d'abord — c'est une commande Siril indivisible). |
+
 ---
 
 ## A2 — EclipseHDR-2-Align, mode ☼ Soleil
@@ -583,7 +673,7 @@ Une valeur de 1,00 signifie disque sombre enclos détecté (le cas le plus sûr)
 
 | Champ | Défaut | Plage | Effet |
 |---|---|---|---|
-| **Mode** | Zones non saturées | — | *Zones* : masque de saturation + marge + fondu **spatial** (relais loin de la saturation). *Variance minimale* : pondération 1/variance, sans notion de zone. *Seuil* / *Pondéré* : modes historiques. *Mertens* : rendu tone-mappé, ignore les temps de pose. |
+| **Mode** | Zones non saturées | — | *Zones* : masque de saturation + marge + fondu **spatial** (relais loin de la saturation). *Variance minimale* : pondération 1/variance, sans notion de zone. *Seuil* / *Pondéré* : modes simples, par intensité. *Mertens* : rendu tone-mappé, ignore les temps de pose. |
 | **Pleine échelle** | Auto | — | Valeur considérée comme saturation matérielle. *Auto* = max des poses. Forcer *1.0* si vos FITS sont normalisés, *65535* s'ils sont en 16 bits bruts. |
 | **Seuil saturation** | 0,85 | 0,50–1,0 | Fraction de la pleine échelle au-delà de laquelle un pixel est déclaré saturé. ⬇ fusionne plus bas dans la plage linéaire du capteur (moins de paliers) mais utilise moins de signal ; ⬆ conserve plus de signal mais capte le haut non linéaire. |
 | **Transition (× éch.)** | 0,20 | 0–0,5 | Largeur du fondu **en intensité** (modes autres que *Zones*). ⬆ adoucit les raccords. |
@@ -593,7 +683,7 @@ Une valeur de 1,00 signifie disque sombre enclos détecté (le cas le plus sûr)
 | **…union des N courtes** | 3 | 1–5 | Nombre de poses courtes dont les protubérances sont superposées. ⬆ couvre plusieurs époques (protubérances des deux bords) ; l'union n'érode rien, contrairement à une médiane. |
 | **…hauteur (× rayon Lune)** ⚠ | 0,15 | 0,02–1,0 | Hauteur de la bande de recherche au-dessus du limbe. ⬆ **au-delà de ~0,3 la bande capte les streamers** (eux aussi des excès azimutaux) et rehausse toute la couronne interne. |
 | **Limbe mono-pose** | décoché | — | Force la bande du limbe à provenir d'une seule pose. C'est une zone à règle différente : **sa frontière peut se voir comme un cercle**. Le masque lunaire continu la rend inutile dans la plupart des cas. |
-| **Coude hautes lumières** | 0,85 | 0,50–1,0 | Compression douce au lieu de l'écrêtage. ⬇ protège davantage le cœur (0,70 pour un cœur très brillant) ; 1,00 = écrêtage dur (ancien comportement). Sans effet en *Mertens*. |
+| **Coude hautes lumières** | 0,85 | 0,50–1,0 | Compression douce au lieu de l'écrêtage. ⬇ protège davantage le cœur (0,70 pour un cœur très brillant) ; 1,00 = écrêtage dur. Sans effet en *Mertens*. |
 
 ### Options
 
@@ -625,12 +715,11 @@ radiométrie : une erreur ici se propage à tout le reste.
 
 | Méthode | Quand l'utiliser |
 |---|---|
-| **Détail tangentiel (ACHF)** *(défaut)* | le meilleur rendu constaté, une fois le centre juste — n'amplifie que ce qui dépasse le plancher de bruit, et préserve la tonalité du HDR |
+| **Détail tangentiel (ACHF)** *(défaut)* | le meilleur rendu constaté — n'amplifie que ce qui dépasse le plancher de bruit, et préserve la tonalité du HDR |
 | **MGN** | normalisation locale, sans centre ni masque — repli quand le centre n'est pas fiable |
-| **RHEF** | champ externe à bon SNR — sans aucun réglage |
-| **FNRGF** | idem, avec un ordre réglable |
+| **FNRGF** | champ externe à bon SNR, avec un ordre réglable |
 
-> Le groupe **Centre** n'apparaît que pour RHEF, FNRGF et le tangentiel. MGN étant
+> Le groupe **Centre** n'apparaît que pour FNRGF et le tangentiel. MGN étant
 > purement local, il ne s'affiche pas en mode MGN — et le pointage à la souris y est
 > désactivé.
 
@@ -668,12 +757,22 @@ radiométrie : une erreur ici se propage à tout le reste.
 
 | Champ | Défaut | Plage | Effet |
 |---|---|---|---|
-| **Réduction du bruit** | 2,0 | 0–10 | Deux actions selon la méthode. **FNRGF, MGN, tangentiel** : plancher sous lequel l'écart-type local n'est plus divisé (× σ estimé) — aucun flou. **RHEF** : un lissage gaussien de σ = 0,5 + 0,4 × valeur (soit 1,3 px par défaut) appliqué avant l'égalisation, qui coûte donc un peu de finesse. ⬆ moins de grain dans les zones plates et le champ vide ; ⬇ vers 0 laisse le bruit s'amplifier. |
+| **Réduction du bruit** | 2,0 | 0–10 | Plancher sous lequel l'écart-type local n'est plus divisé (× σ estimé) — aucun flou. ⬆ moins de grain dans les zones plates et le champ vide ; ⬇ vers 0 laisse le bruit s'amplifier. |
 | **Coude hautes lumières** | 0,85 | 0,50–1,0 | **Le vrai levier contre la couronne cramée** : la sortie des filtres est bornée, seul cet étirement final écrête. Mesuré : 1,00 → 4,19 % de couronne interne cramée ; 0,85 → 0,80 % ; **0,75 → 0,00 %**. Sans effet en *Détail tangentiel*. |
-| **Neutraliser la couronne** | 0,8 | 0–1 | Désature la couronne (blanche par nature) en préservant le rouge Hα. Maximise le **rapport** de saturation couronne/protubérances : 1,6× à 0 → 74× à 0,8. La saturation absolue se remonte ensuite d'un curseur. |
+| **Neutraliser la couronne** | 0 | 0–1 | **0 conserve les couleurs.** Au-delà, désature la couronne (blanche par nature) en préservant le rouge Hα, ce qui efface aussi ses nuances. Maximise le **rapport** de saturation couronne/protubérances : 1,6× à 0 → 74× à 0,8. La saturation absolue se remonte ensuite d'un curseur. |
 | **Retirer la dominante** | coché | — | Balance des blancs mesurée sur la couronne seule, pixels rouges exclus pour ne pas blanchir les protubérances. |
-| **Disque lunaire au niveau du fond** | coché | — | Les méthodes radiales forcent le disque à noir pur ; au milieu d'un fond gris ce noir absolu devient le point le plus contrasté de l'image et capte le regard. Coché : la Lune est simplement silhouettée. Mesuré : contraste disque/fond 0,330 → 0,007. |
+| **Disque lunaire** | Image d'origine | 3 choix | Ce que devient l'intérieur du disque, avec un bord net sur le cercle. *Image d'origine* : le traitement ne s'applique qu'à l'**extérieur** du disque, qui garde le HDR tel quel (raccord à l'échelle de la sortie). *Au niveau du fond* : gris uniforme, la Lune est silhouettée. *Noir pur* : les méthodes radiales forcent le disque à 0, et ce noir absolu au milieu d'un fond gris devient le point le plus contrasté de l'image. |
 | **Préserver la couleur** | coché | — | Décoché → sortie monochrome (la nouvelle luminance seule). |
+
+### Boutons
+
+| Bouton | Effet |
+|---|---|
+| **⏹ Arrêter** | Interrompt le filtre en cours. **La réponse n'est pas instantanée** : les filtres sont vectorisés (numpy), on ne peut pas sortir du milieu d'un calcul — l'arrêt est examiné entre deux opérations. Comptez la durée de l'opération en cours, bien moins que le filtre entier (11 à 34 s mesurés à 45 Mpx). MGN et FNRGF, qui bouclent sur les échelles et les ordres, réagissent plus vite. **Rien n'est publié** après un arrêt : l'image précédente reste affichée, car une couronne à demi traitée ressemble à une image valable et serait enregistrée comme telle par erreur. |
+
+Fermer la fenêtre pendant un calcul demande l'arrêt, masque la fenêtre aussitôt, puis
+attend la fin réelle du thread — la fenêtre n'est jamais détruite avec un calcul encore
+en cours derrière elle.
 
 ---
 
@@ -727,6 +826,15 @@ radiométrie : une erreur ici se propage à tout le reste.
 | **Retirer la dominante** | coché | — | Balance des blancs sur la couronne, pixels rouges exclus. Fonctionne même si *Neutraliser* vaut 0 (ce sont deux réglages indépendants). |
 | **Rouge pur (retire le vert)** | 0,0 | 0–1 | Sur les pixels où le rouge domine le bleu, ramène le vert vers le bleu : le jaune/orange redevient rouge. Plus agressif que le SCNR de Siril, qui plafonne seulement le vert au niveau neutre. **0,5 donne un rouge naturel ; 1,0 est souvent trop franc.** |
 | **Disque au niveau du fond** | coché | — | Garantie finale : si une couche a laissé le disque plus sombre que le fond de ciel, il y est ramené. Sans effet si Corona l'a déjà fait. |
+
+### Boutons
+
+| Bouton | Effet |
+|---|---|
+| **⏹ Arrêter** | Interrompt la composition. L'arrêt est examiné entre deux étapes (empilement, Lune, protubérances, étoiles, neutralisation, disque) et **à chaque pose** pendant l'empilement, qui est la phase la plus longue puisqu'elle lit un FITS par pose. **Rien n'est produit** après un arrêt — pas de composite partiel. |
+
+Comme dans Corona, fermer la fenêtre pendant un calcul demande l'arrêt puis attend la
+fin réelle du thread.
 
 ---
 

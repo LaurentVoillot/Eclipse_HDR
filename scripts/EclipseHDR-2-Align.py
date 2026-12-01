@@ -85,10 +85,13 @@ QPushButton        { background:#3c3c3c; color:#d4d4d4; border:1px solid #555;
 QPushButton:hover  { background:#4a4a4a; }
 QPushButton:pressed{ background:#555; }
 QPushButton:disabled { color:#666; border-color:#444; }
-QPushButton#BtnGo  { background:#1e6b1e; color:#fff; font-weight:bold;
-                     border:1px solid #2a9b2a; padding:6px 12px; }
-QPushButton#BtnGo:hover    { background:#248c24; }
-QPushButton#BtnGo:disabled { background:#333; color:#666; border-color:#444; }
+QPushButton#BtnGo  { font-weight:bold; padding:6px 12px; }
+/* Guidage de la progression (mode Éclipse) : le bouton vert est LE prochain
+   geste attendu. Propriété dynamique « guide », posée par _update_guide(). */
+QPushButton[guide="true"]          { background:#1e6b1e; color:#fff; font-weight:bold;
+                                     border:1px solid #2a9b2a; }
+QPushButton[guide="true"]:hover    { background:#248c24; }
+QPushButton[guide="true"]:disabled { background:#333; color:#666; border-color:#444; }
 QPushButton#BtnStart { background:#1e6b1e; color:#fff; font-weight:bold;
                        font-size:12px; border:1px solid #2a9b2a; padding:6px 12px; }
 QPushButton#BtnStart:hover    { background:#248c24; }
@@ -1178,9 +1181,17 @@ class ZoomBar(QWidget):
 
 class AlignWindow(QMainWindow):
 
-    def __init__(self, siril):
+    # Mode « enchaînement » (piloté par EclipseHDR-1-Convert) : émis UNE fois,
+    # quand l'alignement s'est terminé (True) ou a été arrêté / fermé (False).
+    chain_finished = pyqtSignal(bool)
+
+    def __init__(self, siril, autoload=True):
         super().__init__()
         self.siril = siril
+        # autoload=False : ne pas charger la séquence courante de Siril à
+        # l'ouverture (l'appelant fournit ses propres poses via start_chain).
+        self._autoload = autoload
+        self._chain = None; self._chain_ok = False; self._chain_sent = False
         self.setWindowTitle(f"EclipseHDR 2 · Align — Éclipse (Lune) & Soleil — v{VERSION}")
         self.setMinimumSize(1080, 690)
         self.setStyleSheet(DARK_SS)
@@ -1395,9 +1406,11 @@ class AlignWindow(QMainWindow):
         b_cur.clicked.connect(lambda: self._load_current_sequence(announce=True))
         gv.addWidget(b_cur)
         add_row = QHBoxLayout(); add_row.addWidget(QLabel("Ajouter :"))
+        self._add_btns = []
         for txt, fn in (("FITS", self._add_files), ("Séquence", self._add_sequence),
                         ("Dossier", self._add_folder)):
             b = QPushButton(txt); b.clicked.connect(fn); add_row.addWidget(b)
+            self._add_btns.append(b)
         add_row.addStretch(); gv.addLayout(add_row)
         rm_row = QHBoxLayout(); rm_row.addWidget(QLabel("Retirer :"))
         for txt, fn in (("La sélection", self._remove_sel), ("Tout", self._clear)):
@@ -1454,6 +1467,7 @@ class AlignWindow(QMainWindow):
         self.btn_moon_abort = QPushButton("⏹  Arrêter"); self.btn_moon_abort.setEnabled(False)
         self.btn_moon_abort.clicked.connect(self._abort_all)
         lv.addWidget(self.btn_moon_abort)
+        self._update_guide()
         return page
 
     # =========================================================================
@@ -1608,7 +1622,7 @@ class AlignWindow(QMainWindow):
             msg = "Mode Soleil."
         elif self.mode == "moon":
             self.lbl_ref_info.setText("Sélectionnez une pose dans la liste.")
-            if not self._items:                     # défaut : la séquence Siril courante
+            if self._autoload and not self._items:  # défaut : la séquence Siril courante
                 self._load_current_sequence(announce=False)
             self._refresh_table()
             msg = "Mode Éclipse."
@@ -1790,6 +1804,8 @@ class AlignWindow(QMainWindow):
         self.btn_start.setEnabled(self.ref_lum is not None)
 
     def _abort_all(self, wait=False):
+        if self._chain is not None:
+            self._chain["aborted"] = True
         for w in (self._ref_worker, self._align_worker, self._detect,
                   self._moon_align, self._partial_worker):
             if w and w.isRunning():
@@ -1827,12 +1843,14 @@ class AlignWindow(QMainWindow):
                 data, _ = load_fits(p)
                 self._items.append({"path": p, "cx": data.shape[-1] / 2.0,
                                     "cy": data.shape[-2] / 2.0, "r": 0.0, "conf": 0.0,
-                                    "shape": data.shape})
+                                    "det": False, "shape": data.shape})
                 added += 1
             except Exception as e:
                 self._log(f"✗ {Path(p).name} : {e}")
+        # Toujours rafraîchir : « Séquence courante » vide la liste avant d'ajouter,
+        # et si tous les fichiers échouent, l'affichage (et le guide) resterait périmé.
+        self._refresh_table()
         if added:
-            self._refresh_table()
             self._log(f"+ {added} pose(s). Lancez « Détecter la Lune ».")
 
     def _add_files(self):
@@ -1909,10 +1927,42 @@ class AlignWindow(QMainWindow):
                 itm.setFlags(itm.flags() & ~Qt.ItemFlag.ItemIsEditable)
                 self.table.setItem(i, c, itm)
         self.table.blockSignals(False)
+        self._update_guide()
 
     # =========================================================================
     #  ☾  ÉCLIPSE — détection
     # =========================================================================
+    def _update_guide(self):
+        """Colore en vert LE prochain geste attendu, et lui seul.
+
+        Liste vide → les trois boutons « Ajouter » ;
+        poses chargées, limbe pas encore cherché → « Détecter la Lune » ;
+        limbe cherché sur toutes les poses → « Aligner sur la Lune ».
+
+        « Cherché » ne veut pas dire « trouvé » : une pose où la détection échoue
+        (confiance « — ») compte comme traitée, sinon le guide resterait bloqué
+        sur « Détecter » pour toujours. Un centre posé à la main compte aussi
+        (il fixe conf à 1.0). Aucun bouton n'est désactivé : c'est un conseil de
+        parcours, pas une contrainte — on peut aligner sans avoir détecté."""
+        if not hasattr(self, "_add_btns"):
+            return
+        n = len(self._items)
+        pending = n > 0 and any(not (it.get("det") or it["conf"] > 0)
+                                for it in self._items)
+        for b in self._add_btns:
+            self._set_guide(b, n == 0)
+        self._set_guide(self.btn_det, pending)
+        self._set_guide(self.btn_align, n > 0 and not pending)
+
+    @staticmethod
+    def _set_guide(btn, on):
+        on = bool(on)
+        if bool(btn.property("guide")) == on:
+            return
+        btn.setProperty("guide", on)
+        # la feuille de style n'est pas réévaluée toute seule au changement
+        btn.style().unpolish(btn); btn.style().polish(btn)
+
     def _moon_busy(self):
         return any(w is not None and w.isRunning()
                    for w in (self._detect, self._moon_align))
@@ -1935,13 +1985,16 @@ class AlignWindow(QMainWindow):
         self._detect.done.connect(self._on_detect_done)
         # `finished` part aussi après un arrêt, où `done` n'est pas émis.
         self._detect.finished.connect(lambda: (self._set_moon_busy(False),
-                                               self._refresh_table()))
+                                               self._refresh_table(),
+                                               self._chain_after_detect()))
         self._detect.start()
 
     def _on_detect_one(self, i, res):
-        if 0 <= i < len(self._items) and res is not None:
-            cx, cy, r, conf = res
-            self._items[i].update(cx=cx, cy=cy, r=r, conf=conf)
+        if 0 <= i < len(self._items):
+            self._items[i]["det"] = True      # tentée, même si le limbe est introuvable
+            if res is not None:
+                cx, cy, r, conf = res
+                self._items[i].update(cx=cx, cy=cy, r=r, conf=conf)
         self.prog.setValue(int(100 * (i + 1) / max(len(self._items), 1)))
 
     def _on_detect_done(self):
@@ -1956,6 +2009,65 @@ class AlignWindow(QMainWindow):
                   "Vérifiez les faibles confiances (orange/rouge) au clic.")
         if self._items and self._cur < 0:
             self._select_row(0)
+
+    # =========================================================================
+    #  ⛓  Enchaînement (appelé par EclipseHDR-1-Convert)
+    # =========================================================================
+    def start_chain(self, files, out_dir, pause=False):
+        """Charge `files`, détecte la Lune puis aligne — sans clic.
+
+        Si `pause` est vrai, ou si la détection est douteuse (au moins une pose
+        sans limbe trouvé ou de confiance rouge), on s'arrête après la détection :
+        la fenêtre reste ouverte pour vérifier / corriger, et l'alignement part
+        au clic sur « Aligner sur la Lune ». Dans tous les cas `chain_finished`
+        dit à l'appelant si TOUTES les poses ont été alignées."""
+        self._chain = {"pause": bool(pause), "aborted": False}
+        self._chain_ok = False; self._chain_sent = False
+        self.setWindowTitle(self.windowTitle() + "  —  ⛓ enchaînement")
+        self._items.clear(); self._cur = -1; self._ref_idx = -1
+        self._add_paths(files)
+        self.ed_out.setText(str(out_dir))
+        self.chk_seq.setChecked(True)
+        if len(self._items) < 2:
+            self._log("⛓ Moins de deux poses lisibles : rien à aligner.")
+            self._chain_finish()
+            return
+        self._log(f"⛓ Enchaînement : {len(self._items)} poses — détection, puis alignement.")
+        self._detect_all()
+
+    def _chain_after_detect(self):
+        if self._chain is None or self._chain_sent:
+            return
+        if self._chain.get("aborted"):
+            self._chain_finish(); return
+        # `finished` peut précéder la fin réelle du thread : on attend qu'il soit
+        # inactif, sinon _do_align() se croirait occupé et refuserait de partir.
+        QTimer.singleShot(30, self._chain_decide)
+
+    def _chain_decide(self):
+        if self._chain is None or self._chain_sent:
+            return
+        if self._moon_busy():
+            QTimer.singleShot(30, self._chain_decide); return
+        if self._chain.get("aborted") or any(not it["det"] for it in self._items):
+            self._log("⏹ Détection interrompue — enchaînement arrêté.")
+            self._chain_finish(); return
+        doubtful = [Path(it["path"]).name for it in self._items if it["conf"] < 0.07]
+        if self._chain["pause"] or doubtful:
+            why = ("vérification demandée" if self._chain["pause"] else
+                   f"{len(doubtful)} pose(s) à confiance faible ou sans limbe trouvé")
+            self._log(f"⏸ Pause : {why}. Vérifiez les cercles bleus, corrigez au besoin, "
+                      "puis cliquez « Aligner sur la Lune ». (Fermer la fenêtre arrête "
+                      "l'enchaînement.)")
+            return
+        self._log("⛓ Détection fiable sur toutes les poses : alignement lancé.")
+        self._do_align()
+
+    def _chain_finish(self):
+        """Prévient l'appelant, une seule fois, quand plus aucun thread ne tourne."""
+        if self._chain is not None and not self._chain_sent:
+            self._chain_sent = True
+            self.chain_finished.emit(self._chain_ok)
 
     def _lock_median_radius(self):
         rs = [it["r"] for it in self._items if it["conf"] > 0 and it["r"] > 0]
@@ -2017,6 +2129,7 @@ class AlignWindow(QMainWindow):
             return
         it = self._items[self._cur]
         it["cx"] = float(sx); it["cy"] = float(self._H - 1 - sy); it["conf"] = 1.0
+        self._update_guide()
         self._draw_overlay()
         self.table.blockSignals(True)
         for col, txt in ((1, f"{it['cx']:.0f}"), (2, f"{it['cy']:.0f}"), (3, "1.00")):
@@ -2081,7 +2194,8 @@ class AlignWindow(QMainWindow):
         self._moon_align.progress.connect(lambda v, m: (self.prog.setValue(v), self._log(m)))
         self._moon_align.done.connect(self._on_moon_done)
         self._moon_align.error.connect(lambda e: self._log(f"✗ {e}"))
-        self._moon_align.finished.connect(lambda: self._set_moon_busy(False))
+        self._moon_align.finished.connect(lambda: (self._set_moon_busy(False),
+                                                   self._chain_finish()))
         self._moon_align.start()
 
     def _on_moon_done(self, n_ok, n, out_dir):
@@ -2098,6 +2212,9 @@ class AlignWindow(QMainWindow):
         siril_safe_log(self.siril, f"EclipseHDR-2-Align — {n_ok}/{n} poses alignées sur la Lune.")
         if self.chk_seq.isChecked() and n_ok > 0:
             self._write_seq(out_dir, n_ok, list(getattr(w, "ok_indexes", [])))
+        # Réussi = TOUTES les poses alignées. Un arrêt en cours de route laisse
+        # n_ok < n (et un .seq partiel) : l'existence du fichier ne prouve rien.
+        self._chain_ok = (n_ok == n and n_ok > 0)
 
     def _write_seq(self, out_dir, n_ok, ok_indexes=()):
         """Écrit aligned_.seq directement (ne référence que aligned_NNNNN.fit,
@@ -2137,6 +2254,9 @@ class AlignWindow(QMainWindow):
 
     def closeEvent(self, event):
         self._abort_all(wait=True)
+        # Fermer avant la fin = arrêter : `_chain_ok` n'est vrai que si TOUTES les
+        # poses ont été alignées (voir _on_moon_done), donc ceci émet False.
+        self._chain_finish()
         super().closeEvent(event)
 
 

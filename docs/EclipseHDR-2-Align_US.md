@@ -1,8 +1,8 @@
 # EclipseHDR-2-Align — Sun & Eclipse alignment
 
 **One tool, two targets.** A Python script for Siril (`scripts/EclipseHDR-2-Align.py`, v1.0.0)
-that unifies and replaces two earlier tools: multi-point alignment of the solar surface,
-and registration of eclipse exposures on the Moon.
+that combines multi-point alignment of the solar surface and registration of eclipse
+exposures on the Moon.
 
 | Mode | Use case | Reference feature |
 |---|---|---|
@@ -140,12 +140,6 @@ Two points that matter downstream:
   run to the next, **and therefore from one shutter speed to the next**: the
   value ∝ exposure × radiance relationship survives phase 2, where ☾ mode is run once per
   speed.
-
-  > Up to and including v1.0.0, the divisor was the maximum observed within the current
-  > run. Each speed therefore had its own, and the masters were no longer comparable
-  > (measured: ×29.6 apart on a two-speed test case). Downstream, the symptom was
-  > FusionHDR wrongly blaming the exposure times. If you have masters from an earlier
-  > version, redo phase 2.
 
 `aligned_.seq` is written directly rather than through `convert`, so that it references
 **only** the aligned frames even if other FITS files are present in the folder.

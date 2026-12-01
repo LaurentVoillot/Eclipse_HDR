@@ -77,11 +77,39 @@ nothing to stack: **skip phase 2** and go from phase 1 straight to
 - **Siril 1.3+** with Python script support (`sirilpy`).
   *The commands in this guide were verified on **Siril 1.4.4**.*
 - The scripts in Siril's script folder (`~/siril/scripts/`).
-- **`exiftool`** if you shoot **CR3** (Canon R5/R6/R7…) or another recent container:
+- **`exiftool`** if you shoot **CR3** (Canon R5/R6/R7…) or another recent container.
+  Without it, `exifread` already covers CR2, NEF, ARW, DNG, ORF, RAF…
+  Installation depends on your system:
+
+  **macOS** (with [Homebrew](https://brew.sh)):
   ```bash
   brew install exiftool
   ```
-  Without it, `exifread` already covers CR2, NEF, ARW, DNG, ORF, RAF…
+
+  **Windows** — either:
+  ```powershell
+  winget install OliverBetz.ExifTool
+  ```
+  or, without a package manager: download the *Windows Executable* from
+  <https://exiftool.org>, unzip it, **rename `exiftool(-k).exe` to
+  `exiftool.exe`**, then put that file **and the accompanying `exiftool_files`
+  folder** in a directory that is on your `PATH` (for example `C:\Windows`).
+  The `exiftool_files` folder must stay next to the executable, otherwise
+  `exiftool` will not start.
+
+  **Linux** — depending on your distribution:
+  ```bash
+  sudo apt install libimage-exiftool-perl     # Debian, Ubuntu, Mint
+  sudo dnf install perl-Image-ExifTool        # Fedora
+  sudo pacman -S perl-image-exiftool          # Arch, Manjaro
+  ```
+
+  **Check** the installation, in a terminal (PowerShell on Windows):
+  ```bash
+  exiftool -ver
+  ```
+  A version number is printed. **Quit and restart Siril afterwards**: it
+  inherits `PATH` when it starts and would not see the tool otherwise.
 
 ### Switch Siril to 32-bit — **essential**
 
@@ -158,11 +186,56 @@ without registering them on it, every master mixes "prominence at the start" wit
 Moon at the end" → a **permanent dark bite** in the master. No later merge can recover it:
 the information is destroyed.
 
+### Shortcut: the automatic chain
+
+In `EclipseHDR-1-Convert.py`, the **⛓ Enchaînement automatique** button (instead of
+*Convertir la sélection*) does this whole phase for you. After the conversion, for each
+speed:
+
+1. opens `EclipseHDR-2-Align` on the freshly created FITS, detects the Moon and aligns,
+   with no click;
+2. **if the alignment ran to completion** (every frame aligned), stacks according to the
+   number of frames — same rules as the stacking table below;
+3. puts `master_<speed>.fit` in `masters/`, next to the speed folders.
+
+At the end Siril is already in `masters/`: go straight to
+[phase 3](#phase-3--co-registering-the-masters).
+
+Good to know:
+
+- **Automatic pause.** If detection is doubtful (limb not found, or red confidence on at
+  least one frame), Align's window stays open: check the blue circles, fix them, then click
+  *Aligner sur la Lune*. The **Vérifier la Lune avant chaque alignement** (Check the Moon
+  before each alignment) box forces that pause for every speed.
+- **Stop = stop everything.** *⏹ Arrêter* in Align, or closing its window, interrupts the
+  chain: nothing is stacked for that speed or the following ones. Masters already made stay
+  in `masters/`. A run stopped midway leaves **partial** `aligned_*.fit` and `aligned_.seq`:
+  they are no proof of success, and the chain relies only on *every* frame having been
+  aligned.
+- **A speed with a single frame**: no alignment and no stacking; the converted frame is
+  copied as the master.
+- **`EclipseHDR-2-Align.py` must sit in the same folder as `EclipseHDR-1-Convert.py`.**
+  The first time you use the button, its dependencies (including `opencv-python`) may be
+  installed: be patient.
+
+Prefer to stay in control speed by speed? The manual procedure follows.
+
 ### For each speed folder
 
-1. In Siril, open the folder's sequence (e.g. `1-160/`).
+1. In Siril, **set the speed folder as the working directory (*home*)** (e.g. `1-160/`):
+   the *Home* button (house icon) in the header bar, or in the console:
+   ```
+   cd "/path/to/totality/1-160"
+   ```
+   (quotes if the path contains spaces). Then load the folder's sequence.
+   The *home* matters: the alignment writes `aligned_*.fit` into this folder (by default), and the
+   `stack aligned_` command in step 5 looks for them **there** — with another *home* it
+   finds nothing.
 2. Launch **`EclipseHDR-2-Align.py`** → mode **☾ Éclipse — Lune** (Eclipse — Moon).
    The current sequence loads automatically.
+   > 💡 **The green button is always the next step**: *Ajouter* (Add) while the list is
+   > empty, then *Détecter la Lune*, then *Aligner sur la Lune*. It is a guide, not a
+   > constraint: nothing is locked.
 3. *↻ Détecter la Lune (toutes)* (Detect the Moon on all frames), then check the blue
    circles — especially on orange/red confidence rows. Fix by click-drag if needed.
 4. *▶ Aligner sur la Lune* (Align on the Moon) → produces `aligned_*.fit` + `aligned_.seq`.
@@ -228,7 +301,18 @@ satellite).
 > time. Load two of them and compare the same unsaturated patch of corona: if the ratio of
 > values does not match the ratio of `EXPTIME`, a normalisation crept in somewhere.
 
-Repeat for each speed. Gather the masters in a `masters/` folder.
+Repeat for each speed.
+
+**Then gather the masters in one folder** — create `masters/` next to the speed folders
+and move each `master_<speed>.fit` into it (Siril wrote it in the speed folder, its
+current *home*). Phase 3 depends on it: see below.
+
+```
+totality/
+  raw/
+  1-4000/  1-1000/  1-160/  2s/
+  masters/   ← master_1-4000.fit, master_1-1000.fit, master_1-160.fit, master_2s.fit
+```
 
 ---
 
@@ -237,16 +321,26 @@ Repeat for each speed. Gather the masters in a `masters/` folder.
 **Tool: `EclipseHDR-2-Align.py` (☾ Eclipse mode)**
 
 > **Skipped phase 2?** Your converted frames serve as the masters. Phase 1 put one in each
-> speed folder: add them with *Ajouter → FITS*, folder by folder, or gather them into one
-> folder first and use *Ajouter → Dossier*. Everything else in this phase is identical.
+> speed folder: **first copy them into one `masters/` folder** (see the prerequisite
+> below), then use *Ajouter → Dossier*. Everything else in this phase is identical.
 
 Masters from different speeds are not framed identically. They must be registered to each
 other — and the only feature common to a diamond-ring exposure and a full-corona exposure
 is the **lunar disc** (Siril's usual correlation fails: the content differs too much from
 one level to the next).
 
-1. `EclipseHDR-2-Align.py` → **☾ Éclipse** mode.
-2. *Ajouter → FITS* (Add): select all the masters.
+> ⚠️ **Prerequisite: all the masters in the same folder** (`masters/`, see the end of
+> phase 2). This is essential: the alignment writes its `aligned_*.fit` — and
+> `aligned_.seq` — into the folder of the **first** frame in the list. With masters
+> scattered across the speed folders, the results would land in one of them, next to the
+> phase 2 `aligned_*.fit` — same names, hence **overwritten files**.
+> Put only the masters in `masters/`: *Ajouter → Dossier* takes *every* FITS it finds,
+> including old `aligned_*.fit` from a previous attempt.
+
+1. In Siril, set **`masters/` as the working directory (*home*)**:
+   `cd "/path/to/totality/masters"`.
+2. `EclipseHDR-2-Align.py` → **☾ Éclipse** mode, then *Ajouter → Dossier* (Add → Folder)
+   and choose `masters/` (or *Ajouter → FITS* and select them all).
 3. *↻ Détecter la Lune (toutes)* — detection adapts automatically (centroid of the enclosed
    dark disc for bright exposures, RANSAC limb fit for the diamond ring).
 4. Check every circle. Tip: set a perfect centre on one sharp frame, then use
@@ -254,7 +348,7 @@ one level to the next).
    the Moon barely moves within a bracket.
 5. *▶ Aligner sur la Lune*.
 
-**Result:** `aligned_00001.fit …` — relative scale and `EXPTIME` preserved in the headers,
+**Result:** `aligned_00001.fit …` in `masters/` — relative scale and `EXPTIME` preserved in the headers,
 which is exactly what FusionHDR needs. The lunar circle is also written to the header as
 `MOONX`/`MOONY`/`MOONR`, so downstream tools need not rediscover it.
 
@@ -319,23 +413,17 @@ error here propagates to everything downstream.
 
 **Tool: `EclipseHDR-4-Corona.py`**
 
-Four methods. **Tangential detail is the default**: it gives the best results now that the
-centre is correct.
+Three methods. **Tangential detail is the default**: it gives the best results.
 
 | Method | Principle | When to use |
 |---|---|---|
 | **Tangential detail (ACHF)** *(default)* | blur along circular arcs, subtracted → only **radial** structures emerge | **by default** — only amplifies what rises above the noise floor, and preserves the HDR tonality |
 | **MGN** | multi-scale local normalisation | fallback when the centre is unreliable: it does not use one |
-| **RHEF** | histogram equalisation per annulus, no settings | good SNR out to the edge |
-| **FNRGF** | (I − mean)/σ via azimuthal Fourier series | same, with an adjustable order |
+| **FNRGF** | (I − mean)/σ via azimuthal Fourier series, adjustable order | good SNR out to the edge |
 
-> **Field report, and why it changed twice.** Tangential detail, RHEF and FNRGF are
-> **radial** methods: they start from the centre of the disc. For as long as that centre
-> had to be detected on an already-processed image, it was often wrong and their results
-> disappointing — MGN, being purely local, then looked best. Now that the circle is taken
-> from the header (phase 4), **tangential detail takes the lead again**. RHEF and FNRGF
-> remain ones to avoid when the outer corona is buried in noise: equalisation stretches it
-> to full contrast, correct centre or not.
+> Tangential detail and FNRGF are **radial** methods: they start from the centre of the
+> disc, taken from the header (phase 4). Avoid FNRGF when the outer corona is buried in
+> noise: normalisation stretches it to full contrast.
 
 ### Steps (tangential detail)
 
@@ -347,7 +435,7 @@ centre is correct.
    (radius). Too large a radius eats into the inner corona.
 
 > This is what everything else rests on: a wrong centre quietly gives a mediocre result.
-> If the header carries no circle, redo phase 4 — and phase 3 if needed.
+
 3. **Max corona radius** (*Rayon max couronne*): Ctrl+wheel until the dashed amber circle
    just encloses the visible corona → noisy corners go black.
 4. Arc **8°**, strength **1.0–2.0**.
@@ -359,7 +447,7 @@ The *Centre* group disappears: MGN is purely local, using neither centre nor rad
 *Échelles* (scales, Standard), *Contraste k* (0.7) and *Global ↔ détail h* (0.7) — see
 annex A5.
 
-> 💡 Possible combination when SNR allows: **RHEF** (flatten) → save → reload →
+> 💡 Possible combination when SNR allows: **FNRGF** (flatten) → save → reload →
 > **tangential detail** (sharpen) → GHS.
 
 ---
@@ -434,7 +522,7 @@ Field notes:
 | | Highlight knee | 0.85 |
 | Corona v1.1 | Method | **Tangential detail** (default), arc 8°, strength 1–2 — MGN if the centre is doubtful |
 | | Highlight knee | 0.85 → 0.75 if the inner corona clips |
-| | Neutralise corona | 0.8 |
+| | Neutralise corona | 0 (keeps colours; raise to desaturate) |
 | EclipseHDR-5-Composite | Prominence ring | **4 px**, saturation ×2, Hα 0.7 |
 | Siril | Stretch | GHS **luminance mode** |
 
@@ -448,23 +536,18 @@ Field notes:
 | **Steps / concentric levels** | exposures disagree (rounded EXIF, non-linear sensor, changing sky) | **Zones** mode, cross-calibration, margin 20 → 40 px |
 | **Terracing in the faint corona** | 16-bit chain | `set32bits` **before** stacking, then redo from phase 2 |
 | **Burnt-out core, no modelling** | hard clipping on output | **Knee** 0.85 → 0.70 |
-| **All-white image in Siril** | 16-bit masters saved as float > 1 | handled by EclipseHDR-2-Align (division by a format constant: 65535 for 16-bit) |
 | **Noisy corners after Corona** | equalising a field with no signal | **Max corona radius**, or tangential detail |
-| **"Marbled" look, grey background** | RHEF/FNRGF on a noise-dominated field | switch to **tangential detail** |
+| **"Marbled" look, grey background** | FNRGF on a noise-dominated field | switch to **tangential detail** |
 | **Prominences vanish when stretching** | GHS crushes chrominance | GHS **luminance mode** + saturation ×2 in the composite |
-| **Yellow patches in the corona** | the neutralisation isolates them instead of removing them | fixed in v1.1 (absolute R/max(G,B) criterion); use *Rouge pur* 0.5 if any remain |
-| **Black disc that draws the eye** | radial methods force the disc to pure black | *Disque lunaire au niveau du fond* (on by default) in Corona |
-| **"Detect centre" finds nothing in Corona** | detection runs on an already-processed image, where a *max corona radius* leaves a perfect circle sharper than the limb | the circle now travels in the header (`MOONX`/`MOONY`/`MOONR`): Align ☾ writes it, FusionHDR copies it into the HDR, Corona reads it. Redo phase 3 if the log says it is missing |
+| **Black disc that draws the eye** | radial methods force the disc to pure black | *Disque lunaire* in Corona: *image d'origine* (default, disc left untouched) or *au niveau du fond* |
 
 ---
 
 ## Notes and limits
 
-- **Scripts are numbered in chain order** (`EclipseHDR-1-` through `EclipseHDR-5-`). The
-  earlier versions (`FusionHDR.py`, `FusionHDR_v1.1.py`, `Corona.py`) have been removed:
-  every one of their modes is carried over into `EclipseHDR-3-FusionHDR.py` and
-  `EclipseHDR-4-Corona.py`, which offer them side by side in the same screen — so you can
-  still compare methods on the same data, without switching scripts.
+- **Scripts are numbered in chain order** (`EclipseHDR-1-` through `EclipseHDR-5-`).
+  `EclipseHDR-3-FusionHDR.py` and `EclipseHDR-4-Corona.py` offer their modes side by side
+  in the same screen, so you can compare methods on the same data without switching scripts.
 - **EclipseHDR-5-Composite is v0.1** — levels are set by eye, there is no radiometric truth.
 - An image cannot reveal what was never recorded: if the inner corona is already saturated
   even in your shortest exposure, no setting will recover it. Same for bites frozen into a

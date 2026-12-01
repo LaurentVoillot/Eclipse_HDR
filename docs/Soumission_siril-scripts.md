@@ -43,10 +43,10 @@ The suite is numbered in processing order, so the sub-menu reads as the workflow
 
 | Script | Purpose |
 |---|---|
-| `EclipseHDR-1-Convert.py` | Reads EXIF and sorts bracketed RAWs into one sub-folder per shutter speed, then debayers via Siril's `convert`. RAWs are neither copied nor moved (temporary links). |
+| `EclipseHDR-1-Convert.py` | Reads EXIF and sorts bracketed RAWs into one sub-folder per shutter speed, then debayers via Siril's `convert`. RAWs are neither copied nor moved (temporary links). An optional **automatic chain** button then runs, for each speed: alignment (script 2) → stacking chosen from the frame count → master filed in `masters/`. |
 | `EclipseHDR-2-Align.py` | Two alignment modes. **Eclipse**: registers frames of very different brightness on the lunar disc, the only feature they share (adaptive detection: enclosed dark disc, or limb by RANSAC for the diamond ring). **Sun**: multi-point registration of the solar surface with a local deformation field, which follows seeing that a global transform cannot. |
 | `EclipseHDR-3-FusionHDR.py` | Radiometric HDR merge of bracketed, aligned, linear frames → linear 32-bit FITS. Five modes, including minimum-variance (MLE) weighting and a spatial unsaturated-zone blend. |
-| `EclipseHDR-4-Corona.py` | Reveals the corona by removing the radial gradient: tangential detail (simplified ACHF), RHEF, FNRGF or MGN. |
+| `EclipseHDR-4-Corona.py` | Reveals the corona by removing the radial gradient: tangential detail (simplified ACHF), FNRGF or MGN. |
 | `EclipseHDR-5-Composite.py` | Optional layered composite (earthshine on the lunar disc, prominences, stars). Explicitly aesthetic rather than radiometric, and labelled as such in the UI. |
 
 Two correctness points that the scripts enforce, because getting them wrong silently
@@ -71,8 +71,8 @@ New directory `EclipseHDR/` with five Python scripts. No existing file is modifi
 
 All five use PyQt6 (not the deprecated `tksiril`), share one dark-theme stylesheet and
 the same window layout, run their processing in a `QThread` so the UI never freezes, and
-write their outputs through Siril so the result is loaded and ready. Scripts 1, 2 and 3
-also offer an **Abort** button; 4 and 5 do not yet, as noted below.
+write their outputs through Siril so the result is loaded and ready. All five offer an
+**Abort** button that leaves the previous result untouched.
 
 ### Related Issues
 
@@ -90,20 +90,30 @@ I will fix any report on them.
 
 | Script | Requires |
 |---|---|
-| `EclipseHDR-1-Convert` | `PyQt6`, `exifread` — plus optional `exiftool` on `PATH`, only for RAW formats exifread cannot read (e.g. Canon CR3) |
+| `EclipseHDR-1-Convert` | `PyQt6`, `exifread` — plus optional `exiftool` on `PATH`, only for RAW formats exifread cannot read (e.g. Canon CR3). The automatic-chain button additionally loads `EclipseHDR-2-Align` (same folder) and thus its dependencies, installed on first use of that button only |
 | `EclipseHDR-2-Align` | `PyQt6`, `numpy`, `astropy`, `scipy`, `opencv-python` |
 | `EclipseHDR-3-FusionHDR` | `PyQt6`, `numpy`, `astropy`, `scipy` |
 | `EclipseHDR-4-Corona` | `PyQt6`, `numpy`, `astropy`, `scipy` |
 | `EclipseHDR-5-Composite` | `PyQt6`, `numpy`, `astropy`, `scipy` |
 
+The automatic chain imports `EclipseHDR-2-Align.py` from its own folder, so the five scripts must stay together in `EclipseHDR/` — which they do by design.
+
 No script calls out to external software other than Siril itself, and the one optional
 binary (`exiftool`) is detected, never required.
 
-**Known limitation.** Scripts 4 (`Corona`) and 5 (`Composite`) have no Abort button:
-their work runs in a worker thread, so the interface stays responsive and closing the
-window waits for the thread to finish properly, but a long run cannot be cut short. On
-a large image the radial methods can take a while. Scripts 1, 2 and 3 do have Abort, and
-I intend to make 4 and 5 consistent with them.
+**On aborting, stated precisely.** The filters are fully vectorised (numpy / scipy),
+with no per-pixel Python loop, so a running `map_coordinates` or `gaussian_filter`
+cannot be exited from Python. Abort is therefore tested *between* operations: the
+response time is the current operation, not zero. That is still a large improvement over
+waiting out a whole filter, which was measured at 11–34 s on a 45 Mpx image. Where the
+code does loop in Python — MGN over scales, FNRGF over Fourier orders, and the composite
+stacking over exposures — the granularity is fine. An aborted run publishes no result at
+all: a half-processed corona looks like a valid image and would otherwise be saved as
+one by mistake.
+
+Closing a window during a run requests the abort, hides the window immediately, then
+waits for the thread to actually finish, so no window is ever destroyed with a worker
+still writing into arrays it owns.
 
 **Interface language.** The UI and inline help are in **French**. The code, comments and
 commit messages are in English-friendly form, and full bilingual documentation

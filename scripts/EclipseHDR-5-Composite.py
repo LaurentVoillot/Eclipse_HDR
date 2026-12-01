@@ -319,12 +319,35 @@ def detect_disk(lum):
 # ══════════════════════════════════════════════════════════════════════════════
 #  Cœur des couches (fonctions pures, testables hors Qt)
 # ══════════════════════════════════════════════════════════════════════════════
-def median_stack_radiance(paths_exps):
+class Aborted(Exception):
+    """Interruption demandée par l'utilisateur — ce n'est PAS une erreur.
+
+    Levée par `_ck()`, remontée jusqu'au worker qui termine en silence : aucun
+    composite partiel n'est publié. Une composition inachevée ressemble à une
+    image valable et serait enregistrée comme telle par erreur."""
+
+
+def _ck(abort):
+    """Point de contrôle d'interruption.
+
+    La composition est une suite d'une quinzaine d'étapes (empilement, couche
+    Lune, protubérances, étoiles, neutralisation, disque), chacune jalonnée
+    par un `progress`. On contrôle l'arrêt entre elles, et à chaque pose dans
+    l'empilement — qui est la phase la plus longue, puisqu'elle lit un FITS
+    par pose. Les étapes elles-mêmes sont vectorisées : on ne peut pas sortir
+    du milieu d'un appel numpy, donc le délai de réponse vaut l'étape en
+    cours, pas zéro."""
+    if abort is not None and abort():
+        raise Aborted()
+
+
+def median_stack_radiance(paths_exps, abort=None):
     """Empilement MÉDIAN des radiances (valeur/EXPTIME) d'une liste de poses.
     Retourne (stack, shape) — mono (H,W) ou couleur (C,H,W)."""
     rads = []
     shape = None
     for p, e in paths_exps:
+        _ck(abort)                     # une itération = un FITS lu du disque
         d, _ = load_fits(p)
         if shape is None:
             shape = d.shape
@@ -690,10 +713,16 @@ class ComposeWorker(QThread):
     def __init__(self, params, parent=None):
         super().__init__(parent)
         self.p = params
+        self._abort = False
+
+    def abort(self): self._abort = True
+
+    def _aborted(self): return self._abort
 
     def run(self):
         try:
             p = self.p
+            ab = self._aborted
             base = p["base"].copy()
             cx, cy, R = p["cx"], p["cy"], p["R"]
             items = sorted(p["items"], key=lambda it: it[1])   # court → long
@@ -705,11 +734,12 @@ class ComposeWorker(QThread):
                 sel = items[-n:]
                 self.progress.emit(10, f"Empilement des {n} poses longues "
                                        f"({', '.join(f'{e:g}s' for _, e in sel)})…")
-                stack_long = median_stack_radiance(sel)
+                stack_long = median_stack_radiance(sel, abort=ab)
                 if to_lum(stack_long).shape != (base.shape[-2], base.shape[-1]):
                     raise ValueError("poses et HDR de dimensions différentes")
 
             if p["moon_on"] and stack_long is not None:
+                _ck(ab)
                 self.progress.emit(35, "Couche Lune — retrait du halo interne…")
                 # Y a-t-il vraiment de la lumière cendrée enregistrée ? On compare
                 # la structure DANS le disque au bruit : sans signal, amplifier ne
@@ -769,6 +799,7 @@ class ComposeWorker(QThread):
             if p["prom_on"] and items:
                 n = min(int(p["n_short"]), len(items))
                 sel = items[:n]
+                _ck(ab)
                 self.progress.emit(55, f"Couche protubérances — {n} pose(s) courte(s)…")
                 short = median_stack_radiance(sel)
                 base, g = blend_prominences(base, short, cx, cy, R,
@@ -780,6 +811,7 @@ class ComposeWorker(QThread):
                                        f"{100*p['prom_level']:.0f} %, gain ×{g:.3g}).")
 
             if p["stars_on"] and stack_long is not None:
+                _ck(ab)
                 self.progress.emit(75, "Détection des étoiles (hors couronne)…")
                 lum = to_lum(stack_long)
                 stars = detect_stars(lum, cx, cy, p["star_rmin"], p["star_ksig"])
@@ -801,6 +833,7 @@ class ComposeWorker(QThread):
 
             if (base.ndim == 3 and (p.get("neutral", 0.0) > 1e-6
                                      or p.get("neutral_wb", False))):
+                _ck(ab)
                 self.progress.emit(94, "Neutralisation de la couronne…")
                 base, g = neutralize_corona(base, cx, cy, R, p["neutral"],
                                             p.get("neutral_wb", True))
@@ -853,11 +886,16 @@ class ComposeWorker(QThread):
                                        f"mise au niveau du fond non appliquée.")
 
             # sortie [0,1] : échelle préservée (division par le max seulement)
+            _ck(ab)
             mx = float(np.max(base))
             if mx > 1.0:
                 base = base / mx
             self.progress.emit(100, "Composition terminée.")
             self.done.emit(np.maximum(base, 0.0).astype(np.float32), stars_found)
+        except Aborted:
+            # Sortie volontaire : ni `done` ni `error`. C'est `finished` qui
+            # rend la main à l'interface.
+            pass
         except Exception as e:
             self.error.emit(str(e))
 
@@ -1205,6 +1243,12 @@ class CompositeWindow(QMainWindow):
         self.btn_save = QPushButton("Enregistrer + charger dans Siril")
         self.btn_save.setEnabled(False); self.btn_save.clicked.connect(self._save_load)
         ov.addWidget(self.btn_save)
+        self.btn_abort = QPushButton("⏹  Arrêter"); self.btn_abort.setEnabled(False)
+        self.btn_abort.setToolTip("Interrompt la composition en cours. La réponse n'est\n"
+                                  "pas instantanée : l'arrêt est examiné entre deux\n"
+                                  "étapes, et à chaque pose lors de l'empilement.")
+        self.btn_abort.clicked.connect(self._abort)
+        ov.addWidget(self.btn_abort)
         h.addWidget(left)
 
         right = QWidget()
@@ -1474,13 +1518,31 @@ class CompositeWindow(QMainWindow):
         self._set_primary(self.btn_go, True)
         self._set_primary(self.btn_save, False)
         self.prog.setValue(0)
+        self.btn_abort.setEnabled(True)
         self._log("━━ Composition…")
         self._worker = ComposeWorker(params)
         self._worker.progress.connect(lambda v, m: (self.prog.setValue(v), self._log(m)))
         self._worker.done.connect(self._on_done)
-        self._worker.error.connect(lambda e: (self._log(f"✗ {e}"),
-                                              self.btn_go.setEnabled(True)))
+        self._worker.error.connect(lambda e: self._log(f"✗ {e}"))
+        # `finished` part dans tous les cas (fin, erreur, arrêt) : c'est lui qui
+        # rend la main, sinon un arrêt laisserait « Composer » grisé.
+        self._worker.finished.connect(self._on_worker_finished)
         self._worker.start()
+
+    def _abort(self):
+        if self._worker and self._worker.isRunning():
+            self._worker.abort()
+            self.btn_abort.setEnabled(False)
+            self._log("⏹ Arrêt demandé — fin de l'étape en cours…")
+
+    def _on_worker_finished(self):
+        self.btn_go.setEnabled(True)
+        self.btn_abort.setEnabled(False)
+        if self._worker is not None and getattr(self._worker, "_abort", False):
+            self.prog.setValue(0)
+            # Le vert reste sur « Composer » : rien de nouveau n'est à
+            # enregistrer, et `btn_save` n'a pas été réactivé.
+            self._log("⏹ Composition interrompue — rien n'a été produit.")
 
     @staticmethod
     def _set_primary(button, on):
@@ -1539,10 +1601,23 @@ class CompositeWindow(QMainWindow):
         self.statusBar().showMessage(msg)
 
     def closeEvent(self, event):
-        for w in (self._loader, self._worker):
-            if w and w.isRunning():
-                w.requestInterruption()
-                w.wait(4000)
+        # On ne détruit JAMAIS la fenêtre avec un thread encore vivant derrière
+        # elle : il écrit dans des tableaux que la fenêtre détient.
+        # `wait(4000)` rendait la main au bout de 4 s même si le thread
+        # tournait encore — et `requestInterruption()` n'était vérifié nulle
+        # part, donc ne hâtait rien. On demande maintenant un vrai arrêt, on
+        # masque la fenêtre pour que la fermeture paraisse immédiate, et on
+        # attend la fin réelle.
+        busy = [w for w in (self._loader, self._worker) if w and w.isRunning()]
+        if busy:
+            for w in busy:
+                if hasattr(w, "abort"):
+                    w.abort()
+                else:
+                    w.requestInterruption()
+            self.hide()
+            for w in busy:
+                w.wait()
         super().closeEvent(event)
 
 

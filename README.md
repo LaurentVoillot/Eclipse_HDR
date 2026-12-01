@@ -15,7 +15,7 @@ Les scripts s'exécutent depuis **Siril → Scripts**, ouvrent une interface PyQ
 | [`scripts/EclipseHDR-2-Align.py`](scripts/EclipseHDR-2-Align.py) | **Alignement, deux modes.** ☼ *Soleil* : recalage **multi-points** de la surface (corrélation de phase + champ de déformation local — corrige la turbulence, qu'une transformation globale ne peut pas suivre). ☾ *Éclipse* : recalage de poses de luminosités très différentes sur le **disque lunaire**, seul repère commun (détection adaptative : disque sombre enclos, ou limbe par RANSAC pour le diamant). Charge par défaut la séquence ouverte dans Siril. → 🇫🇷 [doc](docs/EclipseHDR-2-Align_FR.md) · 🇬🇧 [doc](docs/EclipseHDR-2-Align_US.md) | ✅ solaire haute résolution (mode ☼), lunaire |
 | [`scripts/EclipseHDR-1-Convert.py`](scripts/EclipseHDR-1-Convert.py) | **Conversion RAW → FITS triés par vitesse.** Lit les EXIF sans rien convertir, affiche le plan de rangement, puis crée un sous-dossier par vitesse (1/160 s → `1-160`) avec les FITS dématriçés et la séquence. Les RAW ne sont ni copiés ni déplacés (liens temporaires). | ✅ toute série bracketée |
 | [`scripts/EclipseHDR-3-FusionHDR.py`](scripts/EclipseHDR-3-FusionHDR.py) | **Fusion HDR radiométrique** de poses bracketées (déjà alignées, linéaires) → FITS **32 bits** linéaire. Échelle d'exposition lue dans l'en-tête ou estimée par recouvrement. Cinq modes : *Zones non saturées* (défaut — masque de saturation + marge + fondu **spatial**, le relais entre poses se fait loin de la saturation, donc sans paliers), *Variance minimale (MLE)* (poids = 1/Var(radiance) par pixel, l'estimateur statistiquement optimal, modèle de bruit `Var(I) = a + b·I` estimé sur chaque pose, d'après Granados et al. 2010), *Mertens*, *mélange pondéré SNR* et *remplacement par seuil*. Masque lunaire continu, superposition des protubérances sans halo, coude doux en hautes lumières, calibration croisée. | ✅ lunaire (clair de Terre, éclipse de Lune), planétaire (planète + satellites), **ciel profond** (cœur de M42…) |
-| [`scripts/EclipseHDR-4-Corona.py`](scripts/EclipseHDR-4-Corona.py) | **Révélation de la couronne** : retrait du gradient radial, avec quatre méthodes — *Détail tangentiel* (ACHF, flou le long des arcs — **méthode par défaut**), *RHEF*, *FNRGF* et *MGN*. Plus le coude hautes lumières, la neutralisation de la couronne à Hα préservé, et le disque lunaire au niveau du fond. Centre lu dans l'en-tête (`MOONX`/`MOONY`/`MOONR`) ou sélectionné à la main. | ❌ spécifique à la couronne solaire |
+| [`scripts/EclipseHDR-4-Corona.py`](scripts/EclipseHDR-4-Corona.py) | **Révélation de la couronne** : retrait du gradient radial, avec trois méthodes — *Détail tangentiel* (ACHF, flou le long des arcs — **méthode par défaut**), *FNRGF* et *MGN*. Plus le coude hautes lumières, la neutralisation de la couronne à Hα préservé, et le disque lunaire au niveau du fond. Centre lu dans l'en-tête (`MOONX`/`MOONY`/`MOONR`) ou sélectionné à la main. | ❌ spécifique à la couronne solaire |
 | [`scripts/EclipseHDR-5-Composite.py`](scripts/EclipseHDR-5-Composite.py) | **Composition par couches** *(v0.1, esthétique assumée)* : Lune (clair de Terre), protubérances à sélectivité Hα, étoiles. | ❌ éclipse |
 
 > **Chaîne recommandée :** EclipseHDR-1-Convert → EclipseHDR-2-Align ☾ + `stack` (par vitesse) → EclipseHDR-2-Align ☾ (co-alignement) → EclipseHDR-3-FusionHDR → EclipseHDR-4-Corona → GHS. Voir la [procédure complète](docs/Procedure_Complete_FR.md).
@@ -66,7 +66,7 @@ particules, relief 3D, planche-contact, animation) sont dans le dépôt
 - **Siril 1.3+**, **Python 3.10+** (via `sirilpy`)
 - `EclipseHDR-3-FusionHDR` / `EclipseHDR-4-Corona` / `EclipseHDR-5-Composite` : `numpy`, `astropy`, `scipy`, `PyQt6`
 - `EclipseHDR-2-Align` : `numpy`, `astropy`, `scipy`, `opencv-python`, `PyQt6`
-- `EclipseHDR-1-Convert` : `exifread`, `PyQt6` (+ `exiftool` pour les RAW type CR3)
+- `EclipseHDR-1-Convert` : `exifread`, `PyQt6` (+ `exiftool` pour les RAW type CR3). Son bouton **⛓ Enchaînement automatique** appelle aussi `EclipseHDR-2-Align` (même dossier requis) : il faut alors les dépendances d'Align, installées à la première utilisation du bouton.
 
 ---
 
@@ -74,7 +74,8 @@ particules, relief 3D, planche-contact, animation) sont dans le dépôt
 
 ```
 RAW bracketé → EclipseHDR-1-Convert (tri par vitesse + dématriçage)
-   → Align ☾ puis stack med/rej -nonorm -32b   (1 master par vitesse)
+   → Align ☾ puis stack med/rej -nonorm -32b   (1 master par vitesse — ou tout cela
+                                                d'un clic : ⛓ Enchaînement automatique)
    → Align ☾                                    (co-alignement des masters)
    → EclipseHDR-3-FusionHDR                     (→ HDR 32 bits linéaire)
    → EclipseHDR-4-Corona                        (couronne révélée)
@@ -90,7 +91,6 @@ RAW bracketé → EclipseHDR-1-Convert (tri par vitesse + dématriçage)
 
 ## Crédits
 
-- **RHEF** — Radial Histogram Equalizing Filter (Gilly & Cranmer, *Solar Physics* 2025)
 - **FNRGF** — Fourier Normalizing Radial-Graded Filter (Druckmüllerová, Morgan & Habbal, *ApJ* 2011)
 - **MGN** — Multi-Scale Gaussian Normalization (Morgan & Druckmüller, *Solar Physics* 2014)
 - **ACHF** / détail tangentiel — d'après Druckmüller (*Contrib. Astron. Obs. Skalnaté Pleso* 2006)
