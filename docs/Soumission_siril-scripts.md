@@ -47,7 +47,7 @@ The suite is numbered in processing order, so the sub-menu reads as the workflow
 | `EclipseHDR-2-Align.py` | Two alignment modes. **Eclipse**: registers frames of very different brightness on the lunar disc, the only feature they share (adaptive detection: enclosed dark disc, or limb by RANSAC for the diamond ring). **Sun**: multi-point registration of the solar surface with a local deformation field, which follows seeing that a global transform cannot. |
 | `EclipseHDR-3-FusionHDR.py` | Radiometric HDR merge of bracketed, aligned, linear frames → linear 32-bit FITS. Five modes, including minimum-variance (MLE) weighting and a spatial unsaturated-zone blend. |
 | `EclipseHDR-4-Corona.py` | Reveals the corona by removing the radial gradient: tangential detail (simplified ACHF), FNRGF or MGN. |
-| `EclipseHDR-5-Composite.py` | Optional layered composite (earthshine on the lunar disc, prominences, stars). Explicitly aesthetic rather than radiometric, and labelled as such in the UI. |
+| `EclipseHDR-5-Composite.py` | Optional layered composite (earthshine on the lunar disc, inner corona from a reference exposure, prominences, stars). Explicitly aesthetic rather than radiometric, and labelled as such in the UI. |
 
 Two correctness points that the scripts enforce, because getting them wrong silently
 ruins the merge:

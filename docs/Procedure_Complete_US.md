@@ -42,7 +42,7 @@ flowchart TD
 | 3 | `EclipseHDR-2-Align.py` (☾) | Masters → co-registered masters |
 | 4 | `EclipseHDR-3-FusionHDR.py` | Masters → linear HDR |
 | 5 | `EclipseHDR-4-Corona.py` | HDR → corona revealed |
-| 6 | `EclipseHDR-5-Composite.py` *(optional)* | + Moon, prominences, stars |
+| 6 | `EclipseHDR-5-Composite.py` *(optional)* | + Moon, inner corona, prominences, stars |
 | 7 | Siril | SCNR, denoise, GHS → final image |
 
 ### Only one bracket set? Skip the stacking
@@ -462,6 +462,7 @@ aesthetic** composition, no longer radiometric.
 | Layer | Source | Key settings |
 |---|---|---|
 | ☾ **Moon** (Earthshine) | median of the N longest exposures | N = 3, *Retirer le halo interne* on, level 3 % |
+| 🌟 **Inner corona** | one reference exposure, picked by hand | reach 40 % of the radius, opacity 100 % |
 | 🔥 **Prominences** | short exposures | **ring thickness 4 px**, colour saturation **×2**, Hα selectivity **0.7** |
 | ✶ **Stars** | long exposures, outside the corona | 6σ threshold, min radius 2.5 × R, cross-confirmation |
 

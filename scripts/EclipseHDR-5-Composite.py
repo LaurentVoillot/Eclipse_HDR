@@ -35,6 +35,13 @@ EclipseHDR-5-Composite — ajoute au HDR fusionné trois couches optionnelles :
     Anneau au limbe pris des N poses les PLUS COURTES (non saturées là),
     couleur préservée. Évite les protubérances cramées en blanc.
 
+🌟 Couronne interne (pose de référence)
+    Une pose choisie à la main, qui rend bien la couronne proche du limbe,
+    est superposée au résultat de Corona. Son propre contenu fait le masque :
+    fenêtre radiale à partir du limbe, zones saturées exclues, signal
+    au-dessus du bruit, et seuil de luminosité (le sombre n'est pas repris). Sa luminance est recalée rayon par rayon sur la base :
+    on lui emprunte la structure et la couleur, pas le niveau.
+
 ✶ Étoiles
     Détection de sources ponctuelles (DoG + seuil kσ + forme PSF) sur
     l'empilement des poses longues, HORS de la couronne, avec option de
@@ -69,7 +76,7 @@ from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
     QLabel, QPushButton, QCheckBox, QSpinBox, QDoubleSpinBox, QProgressBar,
     QTextEdit, QFileDialog, QGroupBox, QGraphicsView, QGraphicsScene,
-    QScrollArea, QFrame, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView
+    QScrollArea, QFrame, QComboBox, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView
 )
 from PyQt6.QtCore import Qt, QThread, pyqtSignal, QTimer
 from PyQt6.QtGui import QImage, QPixmap, QPainter, QColor, QPen
@@ -92,7 +99,13 @@ QSpinBox, QDoubleSpinBox { background:#1e1e1e; border:1px solid #555;
 QCheckBox::indicator { width:14px; height:14px; border:1px solid #666;
                         border-radius:2px; background:#1e1e1e; }
 QCheckBox::indicator:checked { background:#4caf50; border-color:#4caf50; }
-QGroupBox          { border:1px solid #555; border-radius:4px;
+QGroupBox::indicator { width:14px; height:14px; border:1px solid #888;
+                       border-radius:2px; background:#1e1e1e; }
+QGroupBox::indicator:checked { background:#4caf50; border-color:#4caf50; }
+QSpinBox:disabled, QDoubleSpinBox:disabled, QComboBox:disabled
+                   { background:#252525; color:#666; border:1px solid #3a3a3a; }
+QLabel:disabled, QCheckBox:disabled { color:#666; }
+QGroupBox { border:1px solid #555; border-radius:4px;
                      margin-top:8px; padding-top:4px; }
 QGroupBox::title   { subcontrol-origin:margin; subcontrol-position:top left;
                      padding:0 4px; color:#aaa; }
@@ -408,6 +421,159 @@ def blend_moon(base, layer, cx, cy, R, level_frac):
     if base.ndim == 3:
         w = w[None, :, :]
     return (base * (1.0 - w) + lay * w).astype(np.float32), gain
+
+
+def _recolor_clipped(pose, clipped, w_sat, w_r, bg, top):
+    """Rend leur COULEUR aux cœurs saturés de la pose (blanc écrêté).
+
+    Le cœur d'une protubérance saturé sur les trois canaux est blanc dans la
+    pose : l'information de teinte y est perdue, alors que la protubérance est
+    rouge (Hα). On la reprend des pixels NON saturés voisins : rapports de
+    canaux normalisés par le plus fort, propagés vers l'intérieur par
+    convolution normalisée à échelles croissantes (3 → 45 px). Le canal le plus
+    fort est remis au plafond de la pose, la teinte est celle du pourtour.
+    Un cœur dont le pourtour est NEUTRE (couronne blanche écrêtée) reste
+    blanc : son poids de masque reste ~0 et la base est conservée.
+    Retourne (pose, w_sat, nombre de pixels recolorés)."""
+    H, W = clipped.shape
+    zone = (w_sat < 0.5) & (w_r > 0.05)
+    if not zone.any():
+        return pose, w_sat, 0
+    ys, xs = np.where(zone)
+    pad = 60
+    y0, y1 = max(int(ys.min()) - pad, 0), min(int(ys.max()) + pad + 1, H)
+    x0, x1 = max(int(xs.min()) - pad, 0), min(int(xs.max()) + pad + 1, W)
+    sub = pose[:, y0:y1, x0:x1]
+    big = (w_sat[y0:y1, x0:x1] < 0.5)                  # saturé + marge
+    clp = clipped[y0:y1, x0:x1]
+    pc = np.maximum(sub - bg, 0.0)
+    mxs = pc.max(axis=0)
+    Vf = ((~big) & (mxs > 0)).astype(np.float32)       # pixels non saturés, avec signal
+    ch = pc / np.maximum(mxs, 1e-12)[None, :, :]
+    filled = np.zeros_like(ch)
+    got = np.zeros(big.shape, bool)
+    for sg in (3.0, 8.0, 20.0, 45.0):
+        den = gaussian_filter(Vf, sg)
+        ok = (den > 0.05) & ~got & big
+        if not ok.any():
+            continue
+        for k in range(3):
+            filled[k][ok] = gaussian_filter(ch[k] * Vf, sg)[ok] / den[ok]
+        got |= ok
+        if bool(got[big].all()):
+            break
+    fm = filled.max(axis=0)
+    sat_f = (fm - filled.min(axis=0)) / np.maximum(fm, 1e-9)
+    w_col = (smoothstep(0.12, 0.35, sat_f) * got).astype(np.float32)
+    fn = filled / np.maximum(fm, 1e-9)[None, :, :]
+    new_pose = pose.copy()
+    fix = clp & got
+    for k in range(3):
+        blk = new_pose[k, y0:y1, x0:x1]
+        blk[fix] = bg + (top - bg) * fn[k][fix]
+    new_w = w_sat.copy()
+    wblk = new_w[y0:y1, x0:x1]
+    wblk[big] = w_col[big]
+    return new_pose, new_w, int((fix & (w_col > 0.5)).sum())
+
+
+def blend_reference(base, pose, cx, cy, R, reach_frac, opacity=1.0, lum_thr=0.10):
+    """Superpose à `base` (typiquement le résultat de Corona) la couronne interne
+    d'une pose de référence, avec un masque tiré de la pose elle-même.
+
+    Masque = fenêtre radiale (du limbe jusqu'à R·(1 + reach_frac), bords doux)
+           × validité (pas de zone saturée de la pose)
+           × signal (au-dessus du bruit, pour ne pas coller du grain)
+           × luminosité : seul ce qui est assez LUMINEUX dans la pose est repris.
+             `lum_thr` est un seuil en fraction du maximum de la pose dans la
+             fenêtre (P99,5) ; transition douce de 0,5 à 1,5 × le seuil. Le noir
+             et le sombre de la pose n'écrasent donc jamais la base.
+    Le niveau est recalé RAYON PAR RAYON : à chaque rayon, la pose est
+    multipliée par le rapport (somme de la base) / (somme de la pose) sur les
+    pixels valides. On emprunte donc à la pose sa structure et sa couleur,
+    mais pas son niveau : aucun saut de luminosité aux bords du masque.
+    Retourne (image, info) — info = couverture du masque ou None si rien."""
+    lum = to_lum(pose).astype(np.float32)
+    H, W = lum.shape
+    yy, xx = np.indices((H, W)).astype(np.float32)
+    r = np.hypot(xx - cx, yy - cy)
+    reach = max(float(reach_frac) * R, 4.0)
+    feather = max(0.5 * reach, 4.0)
+    w_r = smoothstep(R - 2.0, R + 1.0, r) * (1.0 - smoothstep(R + reach - feather,
+                                                              R + reach, r))
+    # zones saturées de la pose : plateau au maximum, écarté avec une marge
+    # Saturé = TOUS les canaux au plafond (blanc écrêté : aucune information).
+    # Un canal seul écrêté, typiquement le rouge d'une protubérance Hα, laisse
+    # une couleur exploitable : ces pixels-là sont justement ceux qu'on veut.
+    mx = pose if pose.ndim == 2 else pose.max(axis=0)
+    mn = pose if pose.ndim == 2 else pose.min(axis=0)
+    top = float(mx.max())
+    clipped = (mn >= 0.995 * top)
+    if int(clipped.sum()) > 30:
+        w_sat = 1.0 - np.clip(gaussian_filter(clipped.astype(np.float32), 2.0) * 4.0,
+                              0.0, 1.0)
+    else:
+        w_sat = np.ones_like(lum)
+    far = r > R + reach
+    bg = float(np.percentile(lum[far], 5.0)) if far.any() else float(np.percentile(lum, 5.0))
+    # cœurs saturés : on leur rend la couleur de leur pourtour (voir plus haut)
+    w_sat0 = w_sat
+    recol = 0
+    if pose.ndim == 3 and int(clipped.sum()) > 30:
+        pose, w_sat, recol = _recolor_clipped(pose, clipped, w_sat0, w_r, bg, top)
+    # signal au-dessus du bruit (mesuré après le même lissage que le signal)
+    noise = 1.4826 * float(np.median(np.abs((lum - gaussian_filter(lum, 1.0))
+                                            - np.median(lum - gaussian_filter(lum, 1.0)))))
+    sm = gaussian_filter(lum, 2.0) - bg
+    sig_sm = max(noise / (2.0 * 2.0 * np.sqrt(np.pi)), 1e-9)
+    w_sig = smoothstep(4.0 * sig_sm, 12.0 * sig_sm, sm)
+    # luminosité relative au plus lumineux de la pose dans la fenêtre non saturée
+    win = (w_r > 0.5) & (w_sat0 > 0.5)
+    ref = float(np.percentile(sm[win], 99.5)) if win.any() else 0.0
+    if lum_thr > 1e-6 and ref > 1e-12:
+        sm1 = gaussian_filter(lum, 1.5) - bg
+        w_lum = smoothstep(0.5 * lum_thr, 1.5 * lum_thr, sm1 / ref)
+    else:
+        w_lum = np.ones_like(lum)
+    M = (w_r * w_sat * w_sig * w_lum).astype(np.float32)
+    valid = (w_r > 0.5) & (w_sat0 > 0.5) & (w_sig > 0.5) & (w_lum > 0.5)
+    if int(valid.sum()) < 200:
+        return base.astype(np.float32), None
+    # niveau radial : rapport des sommes base / pose, lissé
+    lb = to_lum(base).astype(np.float64)
+    lp = np.maximum(lum - bg, 0.0).astype(np.float64)
+    nb = int(r.max()) + 2
+    ri = np.clip(r.astype(np.int32), 0, nb - 1)
+    cnt = np.bincount(ri[valid], minlength=nb).astype(np.float64)
+    num = np.bincount(ri[valid], weights=lb[valid], minlength=nb)
+    den = np.bincount(ri[valid], weights=lp[valid], minlength=nb)
+    ok = (cnt >= 20) & (den > 1e-12)
+    if ok.sum() < 3:
+        return base.astype(np.float32), None
+    g = np.zeros(nb)
+    g[ok] = num[ok] / den[ok]
+    ai = np.arange(nb)
+    g = np.interp(ai, ai[ok], g[ok])
+    g = gaussian_filter1d(g, 3.0).astype(np.float32)
+    lay = (np.maximum(pose - bg, 0.0) * g[ri]).astype(np.float32)
+    # Plafond : la pose ne doit jamais dépasser le maximum de la base. Sinon la
+    # normalisation finale (division par le max) assombrirait TOUTE l'image, y
+    # compris le noir et ce que la couche ne touche pas. Réduction commune aux
+    # trois canaux : la teinte reste.
+    ceil = max(float(base.max()), 1e-6)
+    top_l = lay if lay.ndim == 2 else lay.max(axis=0)
+    f = np.minimum(1.0, ceil / np.maximum(top_l, 1e-12)).astype(np.float32)
+    lay = lay * (f if lay.ndim == 2 else f[None, :, :])
+    if base.ndim == 3 and lay.ndim == 2:
+        lay = np.stack([lay] * base.shape[0])
+    if base.ndim == 2 and lay.ndim == 3:
+        lay = to_lum(lay)
+    Mo = M * float(opacity)
+    if base.ndim == 3:
+        Mo = Mo[None, :, :]
+    out = (base * (1.0 - Mo) + lay * Mo).astype(np.float32)
+    return out, {"cover": float((M > 0.5).mean() * 100.0),
+                 "gain": float(np.median(g[ok])), "sat": int(clipped.sum()), "recol": recol}
 
 
 def halpha_weight(rgb, ring, softness=1.0):
@@ -885,6 +1051,31 @@ class ComposeWorker(QThread):
                 self.progress.emit(97, f"⚠ Disque : rayon {R:.0f} px trop petit — "
                                        f"mise au niveau du fond non appliquée.")
 
+            # ── Couronne interne : superposée EN DERNIER ─────────────────────────
+            # Neutralisation, balance, rouge pur et disque agissent sur toute
+            # l'image ; la pose de référence passe après eux, pour que sa
+            # couleur (le rouge Hα en tête) ne soit pas retouchée, et que ni
+            # elle ni ces réglages ne se brouillent mutuellement.
+            if p.get("ref_on") and p.get("ref_path"):
+                _ck(ab)
+                self.progress.emit(50, f"Couche couronne interne — pose de référence "
+                                       f"{Path(p['ref_path']).name}…")
+                pose, _ = load_fits(p["ref_path"])
+                if pose.shape[-2:] != base.shape[-2:]:
+                    raise ValueError("pose de référence et base de dimensions différentes")
+                base, info = blend_reference(base, pose, cx, cy, R,
+                                             p["ref_reach"], p["ref_opacity"],
+                                             p.get("ref_thr", 0.10))
+                if info is None:
+                    self.progress.emit(52, "⚠ Couche couronne interne ignorée : trop peu de "
+                                           "pixels valides (saturés ou sous le bruit).")
+                else:
+                    self.progress.emit(52, f"Couronne interne superposée : masque sur "
+                                           f"{info['cover']:.1f} % de l'image, "
+                                           f"{info['sat']} px saturés dont {info['recol']} recolorés "
+                                           f"d'après leur pourtour, niveau "
+                                           f"recalé par rayon (gain médian ×{info['gain']:.3g}).")
+
             # sortie [0,1] : échelle préservée (division par le max seulement)
             _ck(ab)
             mx = float(np.max(base))
@@ -901,6 +1092,22 @@ class ComposeWorker(QThread):
 
 
 # ── Vue (pan/zoom, clic-glissé = centre, Maj+molette = rayon) ─────────────────────
+class NoWheelComboBox(QComboBox):
+    """Liste déroulante insensible à la molette.
+
+    Le panneau de réglages défile : en le faisant défiler à la molette, le
+    pointeur passe sur la liste, qui consomme les crans et saute en silence sur
+    le dernier élément. La molette est donc transmise au panneau ; le clic et
+    le clavier, eux, fonctionnent normalement."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+
+    def wheelEvent(self, event):
+        event.ignore()
+
+
 class CenterView(QGraphicsView):
     center_at    = pyqtSignal(float, float)
     radius_delta = pyqtSignal(int)
@@ -1136,6 +1343,37 @@ class CompositeWindow(QMainWindow):
         gm.addWidget(self.chk_skip_dark, 4, 0, 1, 2)
         lv.addWidget(self.grp_moon)
 
+        # Couche couronne interne : une pose de référence superposée à la base
+        self.grp_ref = QGroupBox("🌟 Couronne interne — pose de référence")
+        self.grp_ref.setCheckable(True); self.grp_ref.setChecked(True)
+        gq = QGridLayout(self.grp_ref)
+        gq.addWidget(QLabel("Pose :"), 0, 0)
+        self.cmb_ref = NoWheelComboBox()
+        self.cmb_ref.setToolTip(
+            "La pose (parmi celles de la liste) qui rend le mieux la couronne\n"
+            "proche du limbe. Elle est superposée au résultat de Corona ; son\n"
+            "contenu fait le masque : fenêtre radiale, zones saturées exclues,\n"
+            "signal au-dessus du bruit. Son niveau est recalé rayon par rayon\n"
+            "sur la base : seules sa structure et sa couleur sont reprises.")
+        gq.addWidget(self.cmb_ref, 0, 1)
+        gq.addWidget(QLabel("Portée (% du rayon) :"), 1, 0)
+        self.spn_rreach = QSpinBox(); self.spn_rreach.setRange(5, 300); self.spn_rreach.setValue(40)
+        self.spn_rreach.setToolTip("Jusqu'où la pose remplace la base, depuis le limbe. "
+                                   "Le bord extérieur du masque est un fondu.")
+        gq.addWidget(self.spn_rreach, 1, 1)
+        gq.addWidget(QLabel("Luminosité min. (% du max) :"), 2, 0)
+        self.spn_rthr = QSpinBox(); self.spn_rthr.setRange(0, 90); self.spn_rthr.setValue(10)
+        self.spn_rthr.setToolTip(
+            "Ne superpose que ce qui est assez LUMINEUX dans la pose : le noir et\n"
+            "le sombre sont laissés à la base. Seuil en % du point le plus clair\n"
+            "de la pose dans la zone ; transition douce de 0,5× à 1,5× le seuil.\n"
+            "0 = aucun seuil (seul le bruit est écarté).")
+        gq.addWidget(self.spn_rthr, 2, 1)
+        gq.addWidget(QLabel("Opacité (%) :"), 3, 0)
+        self.spn_ropac = QSpinBox(); self.spn_ropac.setRange(5, 100); self.spn_ropac.setValue(100)
+        gq.addWidget(self.spn_ropac, 3, 1)
+        lv.addWidget(self.grp_ref)
+
         # Couche Protubérances
         self.grp_prom = QGroupBox("🔥 Protubérances — poses courtes")
         self.grp_prom.setCheckable(True); self.grp_prom.setChecked(True)
@@ -1196,7 +1434,7 @@ class CompositeWindow(QMainWindow):
         gn = QGridLayout(grp_neu)
         gn.addWidget(QLabel("Neutraliser (Hα préservé) :"), 0, 0)
         self.spn_neutral = QDoubleSpinBox(); self.spn_neutral.setRange(0.0, 1.0)
-        self.spn_neutral.setSingleStep(0.1); self.spn_neutral.setValue(0.8)
+        self.spn_neutral.setSingleStep(0.1); self.spn_neutral.setValue(0.0)
         self.spn_neutral.setToolTip(
             "La couronne K est physiquement BLANCHE : toute teinte est un\n"
             "artefact. La désaturer maximise le RAPPORT de saturation avec les\n"
@@ -1348,6 +1586,14 @@ class CompositeWindow(QMainWindow):
         self._refresh_table()
 
     def _refresh_table(self):
+        prev = self.cmb_ref.currentData()
+        self.cmb_ref.clear()
+        for p_, e_ in self._items:
+            self.cmb_ref.addItem(f"{Path(p_).name} — {e_:g} s" if e_ > 0
+                                 else Path(p_).name, p_)
+        k = self.cmb_ref.findData(prev) if prev else -1
+        if k >= 0:
+            self.cmb_ref.setCurrentIndex(k)
         self.table.setRowCount(len(self._items))
         for i, (p, e) in enumerate(self._items):
             nm = QTableWidgetItem(Path(p).name); nm.setToolTip(p)
@@ -1482,7 +1728,7 @@ class CompositeWindow(QMainWindow):
         if R <= 0:
             self._log("⚠ Rayon lunaire nul — cliquez « Détecter le centre »."); return
         needs = (self.grp_moon.isChecked() or self.grp_prom.isChecked()
-                 or self.grp_star.isChecked())
+                 or self.grp_star.isChecked() or self.grp_ref.isChecked())
         if not needs:
             self._log("Aucune couche activée."); return
         if not self._items:
@@ -1497,6 +1743,11 @@ class CompositeWindow(QMainWindow):
             "moon_level":  self.spn_mlevel.value() / 100.0,
             "moon_floor":  self.spn_mfloor.value() / 100.0,
             "moon_skip_dark": self.chk_skip_dark.isChecked(),
+            "ref_on":   self.grp_ref.isChecked(),
+            "ref_path": self.cmb_ref.currentData(),
+            "ref_reach": self.spn_rreach.value() / 100.0,
+            "ref_opacity": self.spn_ropac.value() / 100.0,
+            "ref_thr": self.spn_rthr.value() / 100.0,
             "prom_on":  self.grp_prom.isChecked(),
             "n_short":  self.spn_nshort.value(),
             "prom_thick": float(self.spn_thick.value()),

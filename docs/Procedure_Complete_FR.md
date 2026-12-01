@@ -41,7 +41,7 @@ flowchart TD
 | 3 | `EclipseHDR-2-Align.py` (☾) | Masters → masters co-alignés |
 | 4 | `EclipseHDR-3-FusionHDR.py` | Masters → HDR linéaire |
 | 5 | `EclipseHDR-4-Corona.py` | HDR → couronne révélée |
-| 6 | `EclipseHDR-5-Composite.py` *(option)* | + Lune, protubérances, étoiles |
+| 6 | `EclipseHDR-5-Composite.py` *(option)* | + Lune, couronne interne, protubérances, étoiles |
 | 7 | Siril | SCNR, débruitage, GHS → image finale |
 
 ### Un seul jeu de bracketing ? Sautez l'empilement
@@ -466,6 +466,7 @@ esthétique**, plus radiométrique.
 | Couche | Source | Réglages clés |
 |---|---|---|
 | ☾ **Lune** (clair de Terre) | médiane des N poses longues | N = 3, *Retirer le halo interne* coché, niveau 3 % |
+| 🌟 **Couronne interne** | une pose de référence, choisie à la main | portée 40 % du rayon, opacité 100 % |
 | 🔥 **Protubérances** | poses courtes | **épaisseur d'anneau 4 px**, saturation couleur **×2** |
 | ✶ **Étoiles** | poses longues, hors couronne | seuil 6σ, rayon min 2,5 × R, confirmation croisée |
 
@@ -794,6 +795,21 @@ en cours derrière elle.
 | **Plancher du disque (%)** | 0,0 | 0–5 | Relève le disque à un gris sombre uniforme. **N'invente aucun détail** — purement cosmétique — mais le disque cesse de lire comme un trou. 0,10–0,30 suffit. |
 | **Ignorer si disque vide** | coché | — | Mesure la structure du disque face au bruit ; si les poses longues y sont noires, la couche est **passée** au lieu d'amplifier du grain. Le journal donne le SNR mesuré. |
 
+### 🌟 Couronne interne — pose de référence
+
+Si l'une de vos poses (par exemple un `master_1-320`) rend mieux que Corona la couronne proche du limbe, on la **superpose** au résultat de Corona. Charger d'abord ce résultat comme image de base et ajouter les poses. La couche est cochée par défaut (décochez-la pour l'écarter) ; si sa case est décochée, ses réglages sont grisés.
+
+| Champ | Défaut | Plage | Effet |
+|---|---|---|---|
+| **Pose** | la première de la liste | — | La pose superposée. Son contenu fait le masque : fenêtre radiale à partir du limbe, **zones blanches saturées exclues** (les trois canaux écrêtés ; un rouge seul écrêté, typique d'une protubérance Hα, est conservé), signal au-dessus du bruit (pas de grain collé), et seuil de luminosité (voir ci-dessous). |
+| **Portée (% du rayon)** | 40 | 5–300 | Jusqu'où la pose remplace la base, depuis le limbe ; le bord extérieur est un fondu. ⬆ étend la zone ; au-delà du cœur de la couronne, la pose devient bruitée. |
+| **Luminosité min. (% du max)** | 10 | 0–90 | **Ne superpose que ce qui est assez lumineux** dans la pose : le noir et le sombre sont laissés à la base. Seuil en % du point le plus clair de la pose dans la zone, avec une transition douce (de 0,5× à 1,5× le seuil). ⬆ ne garde que les parties brillantes (limbe, structures vives) ; 0 = seul le bruit est écarté. |
+| **Opacité (%)** | 100 | 5–100 | Dosage entre la base et la pose. |
+
+**Cœur saturé : la couleur est reprise du pourtour.** Une protubérance très brillante est parfois écrêtée sur les trois canaux dans la pose : son cœur y est blanc, la teinte est perdue. Elle est alors reconstituée à partir des pixels non saturés voisins (le rouge du bord est propagé vers l'intérieur), et la protubérance remplace la zone blanche de la base. Un cœur saturé dont le pourtour est neutre (couronne blanche) reste celui de la base. Si le rouge vous paraît trop orangé, choisissez une pose plus courte où le cœur n'est pas saturé.
+
+Le **niveau est recalé rayon par rayon** sur la base : on reprend la structure et la couleur de la pose, pas sa luminosité, donc aucun saut aux bords du masque. Le disque lunaire et tout ce qui est au-delà de la portée ne sont pas touchés. La couche est appliquée **en dernier**, après la neutralisation, le rouge pur et le disque : sa couleur n'est pas retouchée, et **rien n'est modifié hors du masque** (le noir reste tel quel). Sa luminosité est plafonnée au maximum de la base, pour ne pas assombrir le reste de l'image.
+
 ### 🔥 Protubérances
 
 | Champ | Défaut | Plage | Effet |
@@ -822,7 +838,7 @@ en cours derrière elle.
 
 | Champ | Défaut | Plage | Effet |
 |---|---|---|---|
-| **Neutraliser (Hα préservé)** | 0,8 | 0–1 | Comme dans Corona. **Si vous neutralisez déjà dans Corona, laissez à 0** pour ne pas désaturer deux fois. |
+| **Neutraliser (Hα préservé)** | 0 | 0–1 | Comme dans Corona : 0 conserve les couleurs. **Si vous neutralisez déjà dans Corona, laissez à 0** pour ne pas désaturer deux fois. |
 | **Retirer la dominante** | coché | — | Balance des blancs sur la couronne, pixels rouges exclus. Fonctionne même si *Neutraliser* vaut 0 (ce sont deux réglages indépendants). |
 | **Rouge pur (retire le vert)** | 0,0 | 0–1 | Sur les pixels où le rouge domine le bleu, ramène le vert vers le bleu : le jaune/orange redevient rouge. Plus agressif que le SCNR de Siril, qui plafonne seulement le vert au niveau neutre. **0,5 donne un rouge naturel ; 1,0 est souvent trop franc.** |
 | **Disque au niveau du fond** | coché | — | Garantie finale : si une couche a laissé le disque plus sombre que le fond de ciel, il y est ramené. Sans effet si Corona l'a déjà fait. |
