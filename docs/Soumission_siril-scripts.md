@@ -14,9 +14,19 @@ Mémo de la procédure et texte prêt à coller pour la *merge request*.
 
 1. Créer un compte GitLab, puis **forker** `free-astro/siril-scripts`.
 2. Créer une branche, par exemple `add-eclipsehdr-suite`.
-3. Créer le dossier **`EclipseHDR/`** à la racine du fork et y copier les cinq scripts.
-   C'est ce qui donne un **sous-menu** dans Scripts → comme `VeraLux/`, `RC-Astro/`,
+3. **Générer le paquet**, puis créer le dossier **`EclipseHDR/`** à la racine du fork et y
+   copier son contenu : les **quatre** scripts `1-Convert.py` à `4-Corona.py`
+   (le préfixe `EclipseHDR-` est retiré des noms : le dossier le porte déjà).
+   ```bash
+   python3 tools/build_gitlab_package.py     # → dist/gitlab/EclipseHDR/
+   ```
+   **`EclipseHDR-5-Composite.py` n'est pas soumis** : encore expérimental, il reste sur
+   GitHub (la MR y renvoie). Le générateur copie les scripts 1 à 4 sans toucher à
+   `scripts/` et retire les quelques mentions de Composite ou du « cinq scripts »
+   (il échoue si une référence à Composite subsiste).
+   Le dossier donne un **sous-menu** dans Scripts → comme `VeraLux/`, `RC-Astro/`,
    `StarNetAstro/`, `SyQon/`. Un dossier local, hors dépôt officiel, ne le donne pas.
+   Les dossiers de ces sous-menus ne contiennent que des scripts : pas de README à ajouter.
 4. Commiter, pousser sur le fork.
 5. Ouvrir la *merge request* : le modèle du dépôt se remplit tout seul, on remplace son
    contenu par le texte ci-dessous.
@@ -29,7 +39,7 @@ Le dépôt, son README et son modèle de MR sont en anglais : la MR l'est aussi.
 
 ### Description
 
-This merge request adds **EclipseHDR**, a five-script suite for solar-eclipse HDR
+This merge request adds **EclipseHDR**, a four-script suite for solar-eclipse HDR
 processing, in a new top-level `EclipseHDR/` directory.
 
 Totality exposures span an enormous dynamic range — the inner corona and the outer
@@ -43,11 +53,10 @@ The suite is numbered in processing order, so the sub-menu reads as the workflow
 
 | Script | Purpose |
 |---|---|
-| `EclipseHDR-1-Convert.py` | Reads EXIF and sorts bracketed RAWs into one sub-folder per shutter speed, then debayers via Siril's `convert`. RAWs are neither copied nor moved (temporary links). An optional **automatic chain** button then runs, for each speed: alignment (script 2) → stacking chosen from the frame count → master filed in `masters/`. |
-| `EclipseHDR-2-Align.py` | Two alignment modes. **Eclipse**: registers frames of very different brightness on the lunar disc, the only feature they share (adaptive detection: enclosed dark disc, or limb by RANSAC for the diamond ring). **Sun**: multi-point registration of the solar surface with a local deformation field, which follows seeing that a global transform cannot. |
-| `EclipseHDR-3-FusionHDR.py` | Radiometric HDR merge of bracketed, aligned, linear frames → linear 32-bit FITS. Five modes, including minimum-variance (MLE) weighting and a spatial unsaturated-zone blend. |
-| `EclipseHDR-4-Corona.py` | Reveals the corona by removing the radial gradient: tangential detail (simplified ACHF), FNRGF or MGN. |
-| `EclipseHDR-5-Composite.py` | Optional layered composite (earthshine on the lunar disc, inner corona from a reference exposure, prominences, stars). Explicitly aesthetic rather than radiometric, and labelled as such in the UI. |
+| `1-Convert.py` | Reads EXIF and sorts bracketed RAWs into one sub-folder per shutter speed, then debayers via Siril's `convert`. RAWs are neither copied nor moved (temporary links). An optional **automatic chain** button then runs, for each speed: alignment (script 2) → stacking chosen from the frame count → master filed in `masters/`. |
+| `2-Align.py` | Two alignment modes. **Eclipse**: registers frames of very different brightness on the lunar disc, the only feature they share (adaptive detection: enclosed dark disc, or limb by RANSAC for the diamond ring). **Sun**: multi-point registration of the solar surface with a local deformation field, which follows seeing that a global transform cannot. |
+| `3-FusionHDR.py` | Radiometric HDR merge of bracketed, aligned, linear frames → linear 32-bit FITS. Five modes, including minimum-variance (MLE) weighting and a spatial unsaturated-zone blend. |
+| `4-Corona.py` | Reveals the corona by removing the radial gradient: tangential detail (simplified ACHF), FNRGF or MGN. |
 
 Two correctness points that the scripts enforce, because getting them wrong silently
 ruins the merge:
@@ -67,12 +76,20 @@ where a max-corona-radius cut can leave a circle sharper than the limb itself.
 
 ### Changes Made
 
-New directory `EclipseHDR/` with five Python scripts. No existing file is modified.
+New directory `EclipseHDR/` with four Python scripts. No existing file is modified.
 
-All five use PyQt6 (not the deprecated `tksiril`), share one dark-theme stylesheet and
+All four use PyQt6 (not the deprecated `tksiril`), share one dark-theme stylesheet and
 the same window layout, run their processing in a `QThread` so the UI never freezes, and
-write their outputs through Siril so the result is loaded and ready. All five offer an
+write their outputs through Siril so the result is loaded and ready. All four offer an
 **Abort** button that leaves the previous result untouched.
+
+### Not included
+
+A fifth script, `EclipseHDR-5-Composite.py` (optional layered composite: earthshine,
+inner corona from a reference exposure, prominences, stars), is still experimental and is
+**not part of this merge request**. It is available in the GitHub repository for anyone who
+wants to try it: <https://github.com/LaurentVoillot/Eclipse_HDR>. The four scripts here
+are complete on their own and do not depend on it.
 
 ### Related Issues
 
@@ -90,13 +107,12 @@ I will fix any report on them.
 
 | Script | Requires |
 |---|---|
-| `EclipseHDR-1-Convert` | `PyQt6`, `exifread` — plus optional `exiftool` on `PATH`, only for RAW formats exifread cannot read (e.g. Canon CR3). The automatic-chain button additionally loads `EclipseHDR-2-Align` (same folder) and thus its dependencies, installed on first use of that button only |
-| `EclipseHDR-2-Align` | `PyQt6`, `numpy`, `astropy`, `scipy`, `opencv-python` |
-| `EclipseHDR-3-FusionHDR` | `PyQt6`, `numpy`, `astropy`, `scipy` |
-| `EclipseHDR-4-Corona` | `PyQt6`, `numpy`, `astropy`, `scipy` |
-| `EclipseHDR-5-Composite` | `PyQt6`, `numpy`, `astropy`, `scipy` |
+| `1-Convert` | `PyQt6`, `exifread` — plus optional `exiftool` on `PATH`, only for RAW formats exifread cannot read (e.g. Canon CR3). The automatic-chain button additionally loads `2-Align` (same folder) and thus its dependencies, installed on first use of that button only |
+| `2-Align` | `PyQt6`, `numpy`, `astropy`, `scipy`, `opencv-python` |
+| `3-FusionHDR` | `PyQt6`, `numpy`, `astropy`, `scipy` |
+| `4-Corona` | `PyQt6`, `numpy`, `astropy`, `scipy` |
 
-The automatic chain imports `EclipseHDR-2-Align.py` from its own folder, so the five scripts must stay together in `EclipseHDR/` — which they do by design.
+The automatic chain imports `2-Align.py` from its own folder, so the four scripts must stay together in `EclipseHDR/` — which they do by design.
 
 No script calls out to external software other than Siril itself, and the one optional
 binary (`exiftool`) is detected, never required.
@@ -106,8 +122,8 @@ with no per-pixel Python loop, so a running `map_coordinates` or `gaussian_filte
 cannot be exited from Python. Abort is therefore tested *between* operations: the
 response time is the current operation, not zero. That is still a large improvement over
 waiting out a whole filter, which was measured at 11–34 s on a 45 Mpx image. Where the
-code does loop in Python — MGN over scales, FNRGF over Fourier orders, and the composite
-stacking over exposures — the granularity is fine. An aborted run publishes no result at
+code does loop in Python — MGN over scales and FNRGF over Fourier orders —
+the granularity is fine. An aborted run publishes no result at
 all: a half-processed corona looks like a valid image and would otherwise be saved as
 one by mistake.
 
@@ -115,12 +131,15 @@ Closing a window during a run requests the abort, hides the window immediately, 
 waits for the thread to actually finish, so no window is ever destroyed with a worker
 still writing into arrays it owns.
 
-**Interface language.** The UI and inline help are in **French**. The code, comments and
-commit messages are in English-friendly form, and full bilingual documentation
+**Interface language.** The UI and inline help are **English by default** and switch to
+**French** when Siril itself is set to French (`core.lang`, read through
+`get_siril_config`). Any other language can be added without touching the code: drop a
+`<script name>.<lang>.json` file next to the script (a `{"English text": "translation"}`
+map; a missing entry stays in English, and an entry whose `{placeholders}` differ from the
+original is ignored). The `ECLIPSEHDR_LANG` environment variable forces a language.
+Source comments and docstrings are still partly in French. Full bilingual documentation
 (FR + EN) lives in the upstream repository, linked from each script's header:
-<https://github.com/LaurentVoillot/Eclipse_HDR>. I am happy to add an English UI if the
-team would prefer that before merging — say so and I will do it rather than hold up the
-review.
+<https://github.com/LaurentVoillot/Eclipse_HDR>.
 
 **Licence.** Each script carries `SPDX-License-Identifier: GPL-3.0-or-later` in its
 header, which per this repository's README takes precedence over the repo-level MIT.

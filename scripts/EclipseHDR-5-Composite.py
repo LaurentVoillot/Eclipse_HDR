@@ -60,7 +60,7 @@ import tempfile
 try:
     import sirilpy as s
 except ImportError:
-    print("Erreur : module sirilpy introuvable.")
+    print("Error: sirilpy module not found.")
     sys.exit(1)
 
 s.ensure_installed("numpy", "astropy", "scipy", "PyQt6")
@@ -202,7 +202,7 @@ def to_pixmap(disp):
         return QPixmap.fromImage(QImage(g.tobytes(), w, h, w, QImage.Format.Format_Grayscale8))
     rgb = np.flipud((np.clip(disp, 0, 1) * 255).astype(np.uint8).transpose(1, 2, 0))
     rgb = np.ascontiguousarray(rgb[:, :, :3])
-    h, w, _ = rgb.shape
+    h, w, __ = rgb.shape
     return QPixmap.fromImage(QImage(rgb.tobytes(), w, h, 3 * w, QImage.Format.Format_RGB888))
 
 def smoothstep(lo, hi, x):
@@ -243,7 +243,7 @@ def _fit_circle_kasa(pts):
     x = pts[:, 0]; y = pts[:, 1]
     A = np.column_stack([x, y, np.ones(len(x))])
     b = x * x + y * y
-    sol, *_ = np.linalg.lstsq(A, b, rcond=None)
+    sol, *__ = np.linalg.lstsq(A, b, rcond=None)
     cx = sol[0] / 2.0; cy = sol[1] / 2.0
     return cx, cy, float(np.sqrt(max(sol[2] + cx * cx + cy * cy, 0.0)))
 
@@ -299,7 +299,7 @@ def detect_moon(lum, seed=42):
         pts = pts[rng.choice(len(pts), 3000, replace=False)]
     rmin, rmax = 0.04 * min(H, W), 0.49 * min(H, W)
     best_n, best = 0, None
-    for _ in range(1500):
+    for __ in range(1500):
         i = rng.choice(len(pts), 3, replace=False)
         c = _circumcircle(pts[i[0]], pts[i[1]], pts[i[2]])
         if not c:
@@ -314,7 +314,7 @@ def detect_moon(lum, seed=42):
     if best is None:
         return None
     cx, cy, r = best
-    for _ in range(2):
+    for __ in range(2):
         d = np.abs(np.hypot(pts[:, 0] - cx, pts[:, 1] - cy) - r)
         inl = pts[d < 3.0]
         if len(inl) < 10:
@@ -361,11 +361,11 @@ def median_stack_radiance(paths_exps, abort=None):
     shape = None
     for p, e in paths_exps:
         _ck(abort)                     # une itération = un FITS lu du disque
-        d, _ = load_fits(p)
+        d, __ = load_fits(p)
         if shape is None:
             shape = d.shape
         if d.shape != shape:
-            raise ValueError(f"dimensions différentes : {Path(p).name}")
+            raise ValueError(_("different dimensions: {name}").format(name=Path(p).name))
         rads.append(d / max(e, 1e-9))
     return np.median(np.stack(rads), axis=0).astype(np.float32)
 
@@ -855,7 +855,7 @@ class BaseLoadWorker(QThread):
                 tmp_path = src = tmp + ".fit"
                 with self.siril.image_lock():
                     self.siril.cmd(f'save "{tmp.replace(os.sep, "/")}"')
-            raw, _ = load_fits(src)
+            raw, __ = load_fits(src)
             mx = float(np.max(raw))
             if mx > 1.0:
                 raw = raw / (65535.0 if mx <= 65535.0 else mx)
@@ -898,15 +898,14 @@ class ComposeWorker(QThread):
             if (p["moon_on"] or p["stars_on"]) and items:
                 n = min(int(p["n_long"]), len(items))
                 sel = items[-n:]
-                self.progress.emit(10, f"Empilement des {n} poses longues "
-                                       f"({', '.join(f'{e:g}s' for _, e in sel)})…")
+                self.progress.emit(10, _("Stacking the {n} long exposures ({v1})…").format(n=n, v1=', '.join(f'{e:g}s' for __, e in sel)))
                 stack_long = median_stack_radiance(sel, abort=ab)
                 if to_lum(stack_long).shape != (base.shape[-2], base.shape[-1]):
-                    raise ValueError("poses et HDR de dimensions différentes")
+                    raise ValueError(_("exposures and HDR have different dimensions"))
 
             if p["moon_on"] and stack_long is not None:
                 _ck(ab)
-                self.progress.emit(35, "Couche Lune — retrait du halo interne…")
+                self.progress.emit(35, _("Moon layer — removing the inner halo…"))
                 # Y a-t-il vraiment de la lumière cendrée enregistrée ? On compare
                 # la structure DANS le disque au bruit : sans signal, amplifier ne
                 # fait que remonter du grain — mieux vaut le dire franchement.
@@ -928,27 +927,23 @@ class ComposeWorker(QThread):
                     med_in = float(np.median(lum_l[inside]))
                     vide = med_in <= 2.0 * sig          # disque littéralement noir
                     if snr < 3.0 or vide:
-                        raison = ("disque noir (aucun signal)" if vide
-                                  else f"aucune structure au-dessus du bruit (SNR {snr:.2f})")
+                        raison = (_("black disc (no signal)") if vide
+                                  else _("no structure above the noise (SNR {snr:.2f})").format(snr=snr))
                         if p.get("moon_skip_dark", True):
                             skip = True
                             self.progress.emit(36,
-                                f"Couche Lune IGNORÉE : {raison}. Aucune lumière cendrée "
-                                f"n'a été enregistrée — l'amplifier n'ajouterait que du "
-                                f"grain. Utilisez « Plancher du disque » pour un rendu.")
+                                _("Moon layer SKIPPED: {raison}. No earthshine was recorded — amplifying it would only "
+                                  "add grain. Use “Disc floor” for a cosmetic rendering.").format(raison=raison))
                         else:
                             self.progress.emit(36,
-                                f"⚠ Disque lunaire : {raison}. La couche va amplifier "
-                                f"du bruit — cochez « Ignorer si disque vide ».")
+                                _("⚠ Lunar disc: {raison}. The layer will amplify noise — tick “Skip if disc is empty”.").format(raison=raison))
                     else:
-                        self.progress.emit(36, f"Disque lunaire : structure détectée "
-                                               f"(SNR {snr:.1f}) — clair de Terre exploitable.")
+                        self.progress.emit(36, _("Lunar disc: structure detected (SNR {snr:.1f}) — usable earthshine.").format(snr=snr))
                 if not skip:
                     layer = remove_inner_halo(stack_long, cx, cy, R) \
                         if p["moon_dehalo"] else stack_long
                     base, g = blend_moon(base, layer, cx, cy, R, p["moon_level"])
-                    self.progress.emit(45, f"Couche Lune injectée (niveau "
-                                           f"{100*p['moon_level']:.1f} %, gain ×{g:.3g}).")
+                    self.progress.emit(45, _("Moon layer injected (level {v0:.1f} %, gain ×{g:.3g}).").format(v0=100*p['moon_level'], g=g))
             # Plancher uniforme : relève le disque à un gris sombre constant.
             # Purement cosmétique et assumé comme tel — cela n'invente aucun
             # détail, mais le disque cesse de lire comme un trou dans l'image.
@@ -959,26 +954,24 @@ class ComposeWorker(QThread):
                 lvl = p["moon_floor"] * float(np.percentile(to_lum(base), 99.9))
                 fl = (w * lvl).astype(np.float32)
                 base = np.maximum(base, fl if base.ndim == 2 else fl[None, :, :])
-                self.progress.emit(47, f"Plancher du disque : {lvl:.4g} "
-                                       f"({100*p['moon_floor']:.2f} % de la couronne).")
+                self.progress.emit(47, _("Disc floor: {lvl:.4g} ({v1:.2f} % of the corona).").format(lvl=lvl, v1=100*p['moon_floor']))
 
             if p["prom_on"] and items:
                 n = min(int(p["n_short"]), len(items))
                 sel = items[:n]
                 _ck(ab)
-                self.progress.emit(55, f"Couche protubérances — {n} pose(s) courte(s)…")
+                self.progress.emit(55, _("Prominence layer — {n} short exposure(s)…").format(n=n))
                 short = median_stack_radiance(sel)
                 base, g = blend_prominences(base, short, cx, cy, R,
                                             float(p["prom_thick"]), p["prom_level"],
                                             p.get("prom_chroma", 1.0),
                                             p.get("prom_ha", 0.0),
                                             p.get("purify", 0.0))
-                self.progress.emit(65, f"Protubérances injectées (niveau "
-                                       f"{100*p['prom_level']:.0f} %, gain ×{g:.3g}).")
+                self.progress.emit(65, _("Prominences injected (level {v0:.0f} %, gain ×{g:.3g}).").format(v0=100*p['prom_level'], g=g))
 
             if p["stars_on"] and stack_long is not None:
                 _ck(ab)
-                self.progress.emit(75, "Détection des étoiles (hors couronne)…")
+                self.progress.emit(75, _("Detecting stars (outside the corona)…"))
                 lum = to_lum(stack_long)
                 stars = detect_stars(lum, cx, cy, p["star_rmin"], p["star_ksig"])
                 if p["star_confirm"] and len(items) >= 2:
@@ -991,27 +984,25 @@ class ComposeWorker(QThread):
                                       cx, cy, p["star_rmin"], p["star_ksig"])
                     confirmed = match_stars(sa, sb)
                     stars = match_stars(stars, confirmed, tol=3.0) if confirmed else []
-                self.progress.emit(85, f"{len(stars)} étoile(s) retenue(s).")
+                self.progress.emit(85, _("{v0} star(s) kept.").format(v0=len(stars)))
                 if stars:
                     base, g = boost_stars(base, stack_long, stars, p["star_level"])
-                    self.progress.emit(90, f"Étoiles rehaussées (gain ×{g:.3g}).")
+                    self.progress.emit(90, _("Stars boosted (gain ×{g:.3g}).").format(g=g))
                 stars_found = stars
 
             if (base.ndim == 3 and (p.get("neutral", 0.0) > 1e-6
                                      or p.get("neutral_wb", False))):
                 _ck(ab)
-                self.progress.emit(94, "Neutralisation de la couronne…")
+                self.progress.emit(94, _("Neutralising the corona…"))
                 base, g = neutralize_corona(base, cx, cy, R, p["neutral"],
                                             p.get("neutral_wb", True))
-                self.progress.emit(95, f"Couronne neutralisée "
-                                       f"(balance R/V/B ×{g[0]:.3f}/{g[1]:.3f}/{g[2]:.3f}).")
+                self.progress.emit(95, _("Corona neutralised (R/G/B balance ×{v0:.3f}/{v1:.3f}/{v2:.3f}).").format(v0=g[0], v1=g[1], v2=g[2]))
 
             if p.get("purify", 0.0) > 1e-6 and base.ndim == 3:
                 before = base.copy()
                 base = purify_red(base, p["purify"])
                 touched = int((np.abs(before[1] - base[1]) > 1e-6).sum())
-                self.progress.emit(96, f"Rouge pur : vert retiré sur {touched} px "
-                                       f"chauds (jaune/orange → rouge).")
+                self.progress.emit(96, _("Pure red: green removed on {touched} hot px (yellow/orange → red).").format(touched=touched))
 
             # ── Garantie finale : le disque ne doit jamais ressortir noir ─────
             # Quoi qu'aient fait les couches en amont (la couche Lune remplace
@@ -1042,14 +1033,11 @@ class ComposeWorker(QThread):
                     ww = w if base.ndim == 2 else w[None, :, :]
                     base = np.maximum(base, lvl * ww).astype(np.float32)
                     new = float(np.median(to_lum(base)[inside]))
-                    self.progress.emit(97, f"Disque : {cur:.5g} → {new:.5g} "
-                                           f"(fond de ciel {lvl:.5g}).")
+                    self.progress.emit(97, _("Disc: {cur:.5g} → {new:.5g} (sky background {lvl:.5g}).").format(cur=cur, new=new, lvl=lvl))
                 else:
-                    self.progress.emit(97, "⚠ Disque : pas de zone de fond de ciel "
-                                           "exploitable — niveau inchangé.")
+                    self.progress.emit(97, _("⚠ Disc: no usable sky-background area — level unchanged."))
             elif p.get("disc_grey", True):
-                self.progress.emit(97, f"⚠ Disque : rayon {R:.0f} px trop petit — "
-                                       f"mise au niveau du fond non appliquée.")
+                self.progress.emit(97, _("⚠ Disc: radius {R:.0f} px too small — background levelling not applied.").format(R=R))
 
             # ── Couronne interne : superposée EN DERNIER ─────────────────────────
             # Neutralisation, balance, rouge pur et disque agissent sur toute
@@ -1058,30 +1046,26 @@ class ComposeWorker(QThread):
             # elle ni ces réglages ne se brouillent mutuellement.
             if p.get("ref_on") and p.get("ref_path"):
                 _ck(ab)
-                self.progress.emit(50, f"Couche couronne interne — pose de référence "
-                                       f"{Path(p['ref_path']).name}…")
-                pose, _ = load_fits(p["ref_path"])
+                self.progress.emit(50, _("Inner corona layer — reference exposure {name}…").format(name=Path(p['ref_path']).name))
+                pose, __ = load_fits(p["ref_path"])
                 if pose.shape[-2:] != base.shape[-2:]:
-                    raise ValueError("pose de référence et base de dimensions différentes")
+                    raise ValueError(_("reference exposure and base have different dimensions"))
                 base, info = blend_reference(base, pose, cx, cy, R,
                                              p["ref_reach"], p["ref_opacity"],
                                              p.get("ref_thr", 0.10))
                 if info is None:
-                    self.progress.emit(52, "⚠ Couche couronne interne ignorée : trop peu de "
-                                           "pixels valides (saturés ou sous le bruit).")
+                    self.progress.emit(52, _("⚠ Inner corona layer skipped: too few valid pixels (saturated or below the noise)."))
                 else:
-                    self.progress.emit(52, f"Couronne interne superposée : masque sur "
-                                           f"{info['cover']:.1f} % de l'image, "
-                                           f"{info['sat']} px saturés dont {info['recol']} recolorés "
-                                           f"d'après leur pourtour, niveau "
-                                           f"recalé par rayon (gain médian ×{info['gain']:.3g}).")
+                    self.progress.emit(52, _("Inner corona overlaid: mask over {cover:.1f} % of the image, {sat} saturated px of "
+                                             "which {recol} recoloured from their surroundings, level re-matched per radius "
+                                             "(median gain ×{gain:.3g}).").format(cover=info['cover'], sat=info['sat'], recol=info['recol'], gain=info['gain']))
 
             # sortie [0,1] : échelle préservée (division par le max seulement)
             _ck(ab)
             mx = float(np.max(base))
             if mx > 1.0:
                 base = base / mx
-            self.progress.emit(100, "Composition terminée.")
+            self.progress.emit(100, _("Composition finished."))
             self.done.emit(np.maximum(base, 0.0).astype(np.float32), stars_found)
         except Aborted:
             # Sortie volontaire : ni `done` ni `error`. C'est `finished` qui
@@ -1189,10 +1173,10 @@ class ZoomBar(QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(self.GAP)
         for txt, tip, fn in (
-                ("Fit", "Ajuster l'image à la fenêtre", self.fit),
-                ("1:1", "Taille réelle : un pixel image = un pixel écran", self.actual),
-                ("+", "Zoom avant", lambda: self.zoom(self.STEP)),
-                ("\u2212", "Zoom arrière", lambda: self.zoom(1.0 / self.STEP))):
+                ("Fit", _("Fit image to window"), self.fit),
+                ("1:1", _("Actual size: one image pixel = one screen pixel"), self.actual),
+                ("+", _("Zoom in"), lambda: self.zoom(self.STEP)),
+                ("\u2212", _("Zoom out"), lambda: self.zoom(1.0 / self.STEP))):
             b = QPushButton(txt, self)
             b.setObjectName("BtnZoom")
             b.setFixedSize(self.BTN_W, self.BTN_H)
@@ -1224,7 +1208,7 @@ class CompositeWindow(QMainWindow):
     def __init__(self, siril):
         super().__init__()
         self.siril = siril
-        self.setWindowTitle(f"EclipseHDR 5 · Composite — Lune, protubérances, étoiles — v{VERSION}")
+        self.setWindowTitle(_("EclipseHDR 5 · Composite — Moon, prominences, stars — v{VERSION}").format(VERSION=VERSION))
         self.setMinimumSize(1100, 700)
         self.setStyleSheet(DARK_SS)
 
@@ -1264,227 +1248,226 @@ class CompositeWindow(QMainWindow):
         lv = QVBoxLayout(inner); lv.setContentsMargins(0, 0, 4, 0); lv.setSpacing(6)
 
         # Base HDR
-        grp_b = QGroupBox("Image de base (HDR fusionné)")
+        grp_b = QGroupBox(_("Base image (merged HDR)"))
         gb = QHBoxLayout(grp_b)
-        b_cur = QPushButton("⟳ Image Siril"); b_cur.clicked.connect(self._load_base)
-        b_file = QPushButton("Fichier…"); b_file.clicked.connect(self._open_base)
+        b_cur = QPushButton(_("⟳ Siril image")); b_cur.clicked.connect(self._load_base)
+        b_file = QPushButton(_("File…")); b_file.clicked.connect(self._open_base)
         gb.addWidget(b_cur); gb.addWidget(b_file)
         lv.addWidget(grp_b)
 
         # Poses alignées
-        grp_p = QGroupBox("Poses alignées (celles de FusionHDR)")
+        grp_p = QGroupBox(_("Aligned exposures (the ones from FusionHDR)"))
         gp = QVBoxLayout(grp_p)
         self.table = QTableWidget(0, 2)
-        self.table.setHorizontalHeaderLabels(["Fichier", "Expo (s)"])
+        self.table.setHorizontalHeaderLabels([_("File"), _("Exp (s)")])
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         gp.addWidget(self.table)
         row = QHBoxLayout()
-        row.addWidget(QLabel("Ajouter :"))
-        for txt, fn in (("FITS", self._add_files), ("Dossier", self._add_folder)):
+        row.addWidget(QLabel(_("Add:")))
+        for txt, fn in (("FITS", self._add_files), (_("Folder"), self._add_folder)):
             b = QPushButton(txt); b.clicked.connect(fn); row.addWidget(b)
         row.addStretch()
-        b_clr = QPushButton("Tout retirer"); b_clr.clicked.connect(self._clear_items)
+        b_clr = QPushButton(_("Remove all")); b_clr.clicked.connect(self._clear_items)
         row.addWidget(b_clr)
         gp.addLayout(row)
         lv.addWidget(grp_p)
 
         # Géométrie
-        grp_g = QGroupBox("Disque lunaire")
+        grp_g = QGroupBox(_("Lunar disc"))
         gg = QGridLayout(grp_g)
-        b_auto = QPushButton("◎ Détecter le centre"); b_auto.clicked.connect(self._auto_center)
+        b_auto = QPushButton(_("◎ Detect the centre")); b_auto.clicked.connect(self._auto_center)
         gg.addWidget(b_auto, 0, 0, 1, 2)
-        self.lbl_center = QLabel("centre : —")
+        self.lbl_center = QLabel(_("centre: —"))
         self.lbl_center.setStyleSheet("font-size:9pt; color:#aaa;")
         gg.addWidget(self.lbl_center, 1, 0, 1, 2)
-        gg.addWidget(QLabel("Rayon (px) :"), 2, 0)
+        gg.addWidget(QLabel(_("Radius (px):")), 2, 0)
         self.spn_r = QSpinBox(); self.spn_r.setRange(0, 20000)
         self.spn_r.valueChanged.connect(self._draw_overlay)
         gg.addWidget(self.spn_r, 2, 1)
         lv.addWidget(grp_g)
 
         # Couche Lune
-        self.grp_moon = QGroupBox("☾ Lune — clair de Terre")
+        self.grp_moon = QGroupBox(_("☾ Moon — earthshine"))
         self.grp_moon.setCheckable(True); self.grp_moon.setChecked(True)
         gm = QGridLayout(self.grp_moon)
-        gm.addWidget(QLabel("Poses longues (N) :"), 0, 0)
+        gm.addWidget(QLabel(_("Long exposures (N):")), 0, 0)
         self.spn_nlong = QSpinBox(); self.spn_nlong.setRange(1, 50); self.spn_nlong.setValue(3)
         gm.addWidget(self.spn_nlong, 0, 1)
-        self.chk_dehalo = QCheckBox("Retirer le halo interne")
+        self.chk_dehalo = QCheckBox(_("Remove the inner halo"))
         self.chk_dehalo.setChecked(True)
         gm.addWidget(self.chk_dehalo, 1, 0, 1, 2)
-        gm.addWidget(QLabel("Niveau (% couronne) :"), 2, 0)
+        gm.addWidget(QLabel(_("Level (% corona):")), 2, 0)
         self.spn_mlevel = QDoubleSpinBox(); self.spn_mlevel.setRange(0.1, 50.0)
         self.spn_mlevel.setSingleStep(0.5); self.spn_mlevel.setValue(3.0)
-        self.spn_mlevel.setToolTip("La médiane du disque cendré est amenée à ce % de la "
-                                   "couronne interne (P99,9 du HDR). Esthétique : ajustez.")
+        self.spn_mlevel.setToolTip(_("The median of the earthshine disc is brought to this % of the inner corona (P99.9 "
+                                     "of the HDR). Cosmetic: adjust."))
         gm.addWidget(self.spn_mlevel, 2, 1)
-        gm.addWidget(QLabel("Plancher du disque (%) :"), 3, 0)
+        gm.addWidget(QLabel(_("Disc floor (%):")), 3, 0)
         self.spn_mfloor = QDoubleSpinBox(); self.spn_mfloor.setRange(0.0, 5.0)
         self.spn_mfloor.setSingleStep(0.05); self.spn_mfloor.setDecimals(2)
         self.spn_mfloor.setValue(0.0)
         self.spn_mfloor.setToolTip(
-            "Relève le disque à un gris sombre uniforme, en % de la couronne.\n"
-            "N'invente aucun détail — purement cosmétique — mais le disque cesse\n"
-            "de lire comme un trou noir dans l'image. À utiliser quand vos poses\n"
-            "longues ne contiennent PAS de lumière cendrée (le journal le dit).\n"
-            "0,10 à 0,30 % suffit généralement.")
+            _("Raises the disc to a uniform dark grey, as a % of the corona.\n"
+              "Invents no detail — purely cosmetic — but the disc stops\n"
+              "reading as a black hole in the image. Use it when your long\n"
+              "exposures contain NO earthshine (the log says so).\n"
+              "0.10 to 0.30 % is generally enough."))
         gm.addWidget(self.spn_mfloor, 3, 1)
-        self.chk_skip_dark = QCheckBox("Ignorer si disque vide (pas de clair de Terre)")
+        self.chk_skip_dark = QCheckBox(_("Skip if disc is empty (no earthshine)"))
         self.chk_skip_dark.setChecked(True)
         self.chk_skip_dark.setToolTip(
-            "Mesure la structure présente dans le disque et la compare au bruit.\n"
-            "Si les poses longues y sont noires — cas courant : le clair de Terre\n"
-            "demande plusieurs secondes de pose — la couche est simplement passée,\n"
-            "au lieu d'amplifier du grain. Le journal indique la raison.\n"
-            "Le « Plancher du disque » reste appliqué, lui.")
+            _("Measures the structure present in the disc and compares it with the noise.\n"
+              "If the long exposures are black there — the usual case: earthshine\n"
+              "needs several seconds of exposure — the layer is simply skipped,\n"
+              "instead of amplifying grain. The log gives the reason.\n"
+              "The “Disc floor” is still applied."))
         gm.addWidget(self.chk_skip_dark, 4, 0, 1, 2)
         lv.addWidget(self.grp_moon)
 
         # Couche couronne interne : une pose de référence superposée à la base
-        self.grp_ref = QGroupBox("🌟 Couronne interne — pose de référence")
+        self.grp_ref = QGroupBox(_("🌟 Inner corona — reference exposure"))
         self.grp_ref.setCheckable(True); self.grp_ref.setChecked(True)
         gq = QGridLayout(self.grp_ref)
-        gq.addWidget(QLabel("Pose :"), 0, 0)
+        gq.addWidget(QLabel(_("Exposure:")), 0, 0)
         self.cmb_ref = NoWheelComboBox()
         self.cmb_ref.setToolTip(
-            "La pose (parmi celles de la liste) qui rend le mieux la couronne\n"
-            "proche du limbe. Elle est superposée au résultat de Corona ; son\n"
-            "contenu fait le masque : fenêtre radiale, zones saturées exclues,\n"
-            "signal au-dessus du bruit. Son niveau est recalé rayon par rayon\n"
-            "sur la base : seules sa structure et sa couleur sont reprises.")
+            _("The exposure (among those in the list) that renders the corona\n"
+              "near the limb best. It is overlaid on Corona's result; its\n"
+              "content makes the mask: radial window, saturated zones excluded,\n"
+              "signal above the noise. Its level is re-matched radius by radius\n"
+              "to the base: only its structure and colour are taken."))
         gq.addWidget(self.cmb_ref, 0, 1)
-        gq.addWidget(QLabel("Portée (% du rayon) :"), 1, 0)
+        gq.addWidget(QLabel(_("Reach (% of radius):")), 1, 0)
         self.spn_rreach = QSpinBox(); self.spn_rreach.setRange(5, 300); self.spn_rreach.setValue(40)
-        self.spn_rreach.setToolTip("Jusqu'où la pose remplace la base, depuis le limbe. "
-                                   "Le bord extérieur du masque est un fondu.")
+        self.spn_rreach.setToolTip(_("How far the exposure replaces the base, from the limb. The outer edge of the mask "
+                                     "is a fade."))
         gq.addWidget(self.spn_rreach, 1, 1)
-        gq.addWidget(QLabel("Luminosité min. (% du max) :"), 2, 0)
+        gq.addWidget(QLabel(_("Min. brightness (% of max):")), 2, 0)
         self.spn_rthr = QSpinBox(); self.spn_rthr.setRange(0, 90); self.spn_rthr.setValue(10)
         self.spn_rthr.setToolTip(
-            "Ne superpose que ce qui est assez LUMINEUX dans la pose : le noir et\n"
-            "le sombre sont laissés à la base. Seuil en % du point le plus clair\n"
-            "de la pose dans la zone ; transition douce de 0,5× à 1,5× le seuil.\n"
-            "0 = aucun seuil (seul le bruit est écarté).")
+            _("Overlays only what is BRIGHT enough in the exposure: black and\n"
+              "dark areas are left to the base. Threshold as a % of the brightest\n"
+              "point of the exposure in the zone; soft transition from 0.5× to 1.5× the\n"
+              "threshold. 0 = no threshold (only the noise is discarded)."))
         gq.addWidget(self.spn_rthr, 2, 1)
-        gq.addWidget(QLabel("Opacité (%) :"), 3, 0)
+        gq.addWidget(QLabel(_("Opacity (%):")), 3, 0)
         self.spn_ropac = QSpinBox(); self.spn_ropac.setRange(5, 100); self.spn_ropac.setValue(100)
         gq.addWidget(self.spn_ropac, 3, 1)
         lv.addWidget(self.grp_ref)
 
         # Couche Protubérances
-        self.grp_prom = QGroupBox("🔥 Protubérances — poses courtes")
+        self.grp_prom = QGroupBox(_("🔥 Prominences — short exposures"))
         self.grp_prom.setCheckable(True); self.grp_prom.setChecked(True)
         gr = QGridLayout(self.grp_prom)
-        gr.addWidget(QLabel("Poses courtes (N) :"), 0, 0)
+        gr.addWidget(QLabel(_("Short exposures (N):")), 0, 0)
         self.spn_nshort = QSpinBox(); self.spn_nshort.setRange(1, 20); self.spn_nshort.setValue(1)
         gr.addWidget(self.spn_nshort, 0, 1)
-        gr.addWidget(QLabel("Épaisseur anneau (px) :"), 1, 0)
+        gr.addWidget(QLabel(_("Ring thickness (px):")), 1, 0)
         self.spn_thick = QSpinBox(); self.spn_thick.setRange(2, 2000); self.spn_thick.setValue(4)
-        self.spn_thick.setToolTip("Fin (2–8 px) = protubérances du limbe seulement ; "
-                                  "large = risque de booster les racines des streamers.")
+        self.spn_thick.setToolTip(_("Thin (2–8 px) = limb prominences only; wide = risk of boosting the roots of the "
+                                    "streamers."))
         gr.addWidget(self.spn_thick, 1, 1)
-        gr.addWidget(QLabel("Niveau (% couronne) :"), 2, 0)
+        gr.addWidget(QLabel(_("Level (% corona):")), 2, 0)
         self.spn_plevel = QDoubleSpinBox(); self.spn_plevel.setRange(1.0, 200.0)
         self.spn_plevel.setSingleStep(5.0); self.spn_plevel.setValue(80.0)
         gr.addWidget(self.spn_plevel, 2, 1)
-        gr.addWidget(QLabel("Saturation couleur (×) :"), 3, 0)
+        gr.addWidget(QLabel(_("Colour saturation (×):")), 3, 0)
         self.spn_chroma = QDoubleSpinBox(); self.spn_chroma.setRange(1.0, 5.0)
         self.spn_chroma.setSingleStep(0.5); self.spn_chroma.setValue(2.0)
-        self.spn_chroma.setToolTip("Pré-amplifie la couleur des protubérances pour "
-                                   "qu'elle survive à l'étirement GHS (qui écrase la "
-                                   "chrominance près du blanc).")
+        self.spn_chroma.setToolTip(_("Pre-amplifies the colour of the prominences so that it survives the GHS stretch "
+                                     "(which crushes chrominance near white)."))
         gr.addWidget(self.spn_chroma, 3, 1)
-        gr.addWidget(QLabel("Sélectivité Hα (rouge) :"), 4, 0)
+        gr.addWidget(QLabel(_("Hα (red) selectivity:")), 4, 0)
         self.spn_ha = QDoubleSpinBox(); self.spn_ha.setRange(0.0, 1.0)
         self.spn_ha.setSingleStep(0.1); self.spn_ha.setValue(0.7)
         self.spn_ha.setToolTip(
-            "Ne rehausse que ce qui est réellement ROUGE (Hα). La couronne est\n"
-            "blanche, les protubérances rouges : c'est le discriminant le plus\n"
-            "sûr là où elles se noient dans une couronne brillante.\n"
-            "0 = tout excès local ; 1 = uniquement le rouge.")
+            _("Boosts only what is truly RED (Hα). The corona is white,\n"
+              "the prominences red: it is the most reliable discriminant\n"
+              "where they drown in a bright corona.\n"
+              "0 = any local excess; 1 = red only."))
         gr.addWidget(self.spn_ha, 4, 1)
         lv.addWidget(self.grp_prom)
 
         # Couche Étoiles
-        self.grp_star = QGroupBox("✶ Étoiles — détection + rehaussement")
+        self.grp_star = QGroupBox(_("✶ Stars — detection + boost"))
         self.grp_star.setCheckable(True); self.grp_star.setChecked(False)
         gs = QGridLayout(self.grp_star)
-        gs.addWidget(QLabel("Seuil (σ) :"), 0, 0)
+        gs.addWidget(QLabel(_("Threshold (σ):")), 0, 0)
         self.spn_ksig = QDoubleSpinBox(); self.spn_ksig.setRange(3.0, 20.0)
         self.spn_ksig.setSingleStep(0.5); self.spn_ksig.setValue(6.0)
         gs.addWidget(self.spn_ksig, 0, 1)
-        gs.addWidget(QLabel("Rayon min (× R lune) :"), 1, 0)
+        gs.addWidget(QLabel(_("Min radius (× Moon R):")), 1, 0)
         self.spn_rmin = QDoubleSpinBox(); self.spn_rmin.setRange(1.2, 20.0)
         self.spn_rmin.setSingleStep(0.1); self.spn_rmin.setValue(2.5)
-        self.spn_rmin.setToolTip("En deçà, la couronne domine : pas de détection.")
+        self.spn_rmin.setToolTip(_("Below this, the corona dominates: no detection."))
         gs.addWidget(self.spn_rmin, 1, 1)
-        self.chk_confirm = QCheckBox("Confirmation croisée (2 demi-empilements)")
+        self.chk_confirm = QCheckBox(_("Cross-confirmation (2 half-stacks)"))
         self.chk_confirm.setChecked(True)
         gs.addWidget(self.chk_confirm, 2, 0, 1, 2)
-        gs.addWidget(QLabel("Niveau (% couronne) :"), 3, 0)
+        gs.addWidget(QLabel(_("Level (% corona):")), 3, 0)
         self.spn_slevel = QDoubleSpinBox(); self.spn_slevel.setRange(1.0, 100.0)
         self.spn_slevel.setSingleStep(5.0); self.spn_slevel.setValue(25.0)
         gs.addWidget(self.spn_slevel, 3, 1)
         lv.addWidget(self.grp_star)
 
-        grp_neu = QGroupBox("Couronne — couleur")
+        grp_neu = QGroupBox(_("Corona — colour"))
         gn = QGridLayout(grp_neu)
-        gn.addWidget(QLabel("Neutraliser (Hα préservé) :"), 0, 0)
+        gn.addWidget(QLabel(_("Neutralise (Hα preserved):")), 0, 0)
         self.spn_neutral = QDoubleSpinBox(); self.spn_neutral.setRange(0.0, 1.0)
         self.spn_neutral.setSingleStep(0.1); self.spn_neutral.setValue(0.0)
         self.spn_neutral.setToolTip(
-            "La couronne K est physiquement BLANCHE : toute teinte est un\n"
-            "artefact. La désaturer maximise le RAPPORT de saturation avec les\n"
-            "protubérances rouges — la saturation absolue se remonte ensuite\n"
-            "d'un curseur dans n'importe quel logiciel photo.\n"
-            "0 = inchangé · 1 = couronne parfaitement neutre.")
+            _("The K corona is physically WHITE: any tint is an\n"
+              "artefact. Desaturating it maximises the saturation CONTRAST with the\n"
+              "red prominences — the absolute saturation can then be raised\n"
+              "with a slider in any photo software.\n"
+              "0 = unchanged · 1 = perfectly neutral corona."))
         gn.addWidget(self.spn_neutral, 0, 1)
-        self.chk_wb = QCheckBox("Retirer la dominante (balance sur la couronne)")
+        self.chk_wb = QCheckBox(_("Remove the colour cast (balance on the corona)"))
         self.chk_wb.setChecked(True)
-        self.chk_wb.setToolTip("Égalise les canaux sur la couronne seule, en excluant "
-                               "les pixels rouges pour ne pas blanchir les protubérances.")
+        self.chk_wb.setToolTip(_("Equalises the channels on the corona alone, excluding red pixels so as not to "
+                                 "whiten the prominences."))
         gn.addWidget(self.chk_wb, 1, 0, 1, 2)
-        gn.addWidget(QLabel("Rouge pur (retire le vert) :"), 2, 0)
+        gn.addWidget(QLabel(_("Pure red (removes green):")), 2, 0)
         self.spn_purify = QDoubleSpinBox(); self.spn_purify.setRange(0.0, 1.0)
         self.spn_purify.setSingleStep(0.1); self.spn_purify.setValue(0.0)
         self.spn_purify.setToolTip(
-            "Sur les pixels où le rouge domine le bleu, ramène le vert vers le\n"
-            "bleu : le jaune/orange redevient un rouge franc. Le blanc et le\n"
-            "bleu ne bougent pas.\n"
-            "Plus agressif que le SCNR de Siril, qui se contente de plafonner\n"
-            "le vert au niveau neutre. 0 = inchangé.")
+            _("On pixels where red dominates blue, pulls green towards\n"
+              "blue: yellow/orange becomes a true red again. White and\n"
+              "blue do not move.\n"
+              "More aggressive than Siril's SCNR, which merely caps\n"
+              "green at the neutral level. 0 = unchanged."))
         gn.addWidget(self.spn_purify, 2, 1)
-        self.chk_disc = QCheckBox("Disque au niveau du fond (jamais noir)")
+        self.chk_disc = QCheckBox(_("Disc at background level (never black)"))
         self.chk_disc.setChecked(True)
         self.chk_disc.setToolTip(
-            "Garantie finale : si une couche a laissé le disque plus sombre que\n"
-            "le fond de ciel (la couche Lune le remplace par l'empilement des\n"
-            "poses longues, noir s'il n'y a pas de clair de Terre), il est\n"
-            "ramené au niveau du fond. Sans effet si Corona l'a déjà fait.")
+            _("Final guarantee: if a layer left the disc darker than the sky\n"
+              "background (the Moon layer replaces it with the stack of the long\n"
+              "exposures, black if there is no earthshine), it is brought back\n"
+              "to the background level. No effect if Corona already did it."))
         gn.addWidget(self.chk_disc, 3, 0, 1, 2)
         lv.addWidget(grp_neu)
 
-        hint = QLabel("Clic-glissé = centre · Maj+molette = rayon · molette = zoom. "
-                      "Composite esthétique : niveaux à ajuster à l'œil, puis GHS dans Siril.")
+        hint = QLabel(_("Click-drag = centre · Shift+wheel = radius · wheel = zoom. Cosmetic composite: "
+                        "adjust the levels by eye, then GHS in Siril."))
         hint.setWordWrap(True); hint.setStyleSheet("font-size:8pt; color:#888;")
         lv.addWidget(hint)
 
         lv.addStretch()
         scroll.setWidget(inner)
         ov.addWidget(scroll, 1)
-        self.btn_go = QPushButton("▶  Composer"); self.btn_go.setObjectName("BtnGo")
+        self.btn_go = QPushButton(_("▶  Compose")); self.btn_go.setObjectName("BtnGo")
         self.btn_go.clicked.connect(self._compose)
         ov.addWidget(self.btn_go)
-        self.btn_save = QPushButton("Enregistrer + charger dans Siril")
+        self.btn_save = QPushButton(_("Save + load in Siril"))
         self.btn_save.setEnabled(False); self.btn_save.clicked.connect(self._save_load)
         ov.addWidget(self.btn_save)
-        self.btn_abort = QPushButton("⏹  Arrêter"); self.btn_abort.setEnabled(False)
-        self.btn_abort.setToolTip("Interrompt la composition en cours. La réponse n'est\n"
-                                  "pas instantanée : l'arrêt est examiné entre deux\n"
-                                  "étapes, et à chaque pose lors de l'empilement.")
+        self.btn_abort = QPushButton(_("⏹  Stop")); self.btn_abort.setEnabled(False)
+        self.btn_abort.setToolTip(_("Interrupts the composition in progress. The response is not\n"
+                                    "instantaneous: the stop is checked between two\n"
+                                    "steps, and at each exposure during stacking."))
         self.btn_abort.clicked.connect(self._abort)
         ov.addWidget(self.btn_abort)
         h.addWidget(left)
@@ -1516,21 +1499,21 @@ class CompositeWindow(QMainWindow):
         # déclare 19 px au lieu de 25.
         self.table.setFixedHeight(table_height_for(self.table, 5))
 
-        self.statusBar().showMessage("Chargement…")
+        self.statusBar().showMessage(_("Loading…"))
 
     # =========================================================================
     #  Base & poses
     # =========================================================================
     def _load_base(self, path=None):
-        self.statusBar().showMessage("Chargement de l'image de base…")
+        self.statusBar().showMessage(_("Loading the base image…"))
         self._loader = BaseLoadWorker(self.siril, path if isinstance(path, str) else None)
         self._loader.done.connect(self._on_base)
         self._loader.error.connect(lambda e: self._log(f"✗ {e}"))
         self._loader.start()
 
     def _open_base(self):
-        f, _ = QFileDialog.getOpenFileName(self, "Ouvrir le HDR", os.getcwd(),
-                                           "FITS (*.fit *.fits *.fts *.FIT *.FITS *.FTS)")
+        f, __ = QFileDialog.getOpenFileName(self, _("Open the HDR"), os.getcwd(),
+                                           _("FITS (*.fit *.fits *.fts *.FIT *.FITS *.FTS)"))
         if f:
             self._load_base(f)
 
@@ -1540,7 +1523,7 @@ class CompositeWindow(QMainWindow):
         self._H, self._W = H, W
         self.btn_save.setEnabled(False)
         self._show(autostretch_display(data))
-        self._log(f"Base {W}×{H} ({'couleur' if data.ndim == 3 else 'mono'}) chargée.")
+        self._log(_("Base {W}×{H} ({v2}) loaded.").format(W=W, H=H, v2=_("colour") if data.ndim == 3 else "mono"))
         self._auto_center()
 
     def _add_paths(self, paths):
@@ -1556,21 +1539,20 @@ class CompositeWindow(QMainWindow):
         if added:
             self._items.sort(key=lambda it: it[1])
             self._refresh_table()
-            miss = sum(1 for _, e in self._items if e <= 0)
+            miss = sum(1 for __, e in self._items if e <= 0)
             if miss:
-                self._log(f"⚠ {miss} pose(s) sans EXPTIME — elles seront traitées "
-                          "comme les plus courtes.")
-            self._log(f"+ {added} pose(s), triées par exposition.")
+                self._log(_("⚠ {miss} exposure(s) without EXPTIME — they will be treated as the shortest.").format(miss=miss))
+            self._log(_("+ {added} exposure(s), sorted by exposure.").format(added=added))
 
     def _add_files(self):
-        files, _ = QFileDialog.getOpenFileNames(self, "Ajouter des poses",
-            self._last_dir, "FITS (*.fit *.fits *.fts *.FIT *.FITS *.FTS)")
+        files, __ = QFileDialog.getOpenFileNames(self, _("Add exposures"),
+            self._last_dir, _("FITS (*.fit *.fits *.fts *.FIT *.FITS *.FTS)"))
         if files:
             self._last_dir = str(Path(files[0]).parent)
             self._add_paths(files)
 
     def _add_folder(self):
-        d = QFileDialog.getExistingDirectory(self, "Dossier des poses", self._last_dir)
+        d = QFileDialog.getExistingDirectory(self, _("Exposures folder"), self._last_dir)
         if not d:
             return
         self._last_dir = d
@@ -1579,7 +1561,7 @@ class CompositeWindow(QMainWindow):
         if files:
             self._add_paths(files)
         else:
-            self._log("Aucun FITS dans ce dossier.")
+            self._log(_("No FITS in this folder."))
 
     def _clear_items(self):
         self._items.clear()
@@ -1618,7 +1600,7 @@ class CompositeWindow(QMainWindow):
                 h = fits.getheader(path)
                 if all(k in h for k in ("MOONX", "MOONY", "MOONR")):
                     d = (float(h["MOONX"]), float(h["MOONY"]), float(h["MOONR"]))
-                    src = f"en-tête de {Path(path).name}"
+                    src = _("header of {name}").format(name=Path(path).name)
                     break
             except Exception:
                 continue
@@ -1630,11 +1612,11 @@ class CompositeWindow(QMainWindow):
         #    Consensus par MÉDIANE sur plusieurs poses : une détection isolée
         #    aberrante est ainsi écartée d'office.
         if d is None and self._items:
-            self._log("Recherche du disque sur les poses (source la plus fiable)…")
+            self._log(_("Searching for the disc on the exposures (most reliable source)…"))
             found = []
             for path, _e in sorted(self._items, key=lambda it: -it[1])[:6]:
                 try:
-                    data, _ = load_fits(path)
+                    data, __ = load_fits(path)
                     if data.shape[-2:] != (self._H, self._W):
                         continue
                     c = detect_disk(to_lum(data))
@@ -1651,35 +1633,34 @@ class CompositeWindow(QMainWindow):
                 d = (float(np.median([c[0] for c in keep])),
                      float(np.median([c[1] for c in keep])),
                      float(np.median([c[2] for c in keep])))
-                src = f"médiane de {len(keep)}/{len(found)} pose(s)"
+                src = _("median of {v0}/{v1} exposure(s)").format(v0=len(keep), v1=len(found))
                 if len(found) > len(keep):
-                    self._log(f"   {len(found)-len(keep)} détection(s) aberrante(s) écartée(s).")
+                    self._log(_("   {v0} outlier detection(s) discarded.").format(v0=len(found)-len(keep)))
 
         # 3) En dernier recours seulement : l'image de base.
         if d is None:
             c = detect_disk(to_lum(self.base))
             if c is not None:
-                d, src = c, "image de base (à vérifier)"
+                d, src = c, _("base image (to be checked)")
 
         if d is not None:
             self.cx, self.cy, r = d
             self.spn_r.blockSignals(True)
             self.spn_r.setValue(int(round(r)))
             self.spn_r.blockSignals(False)
-            self._log(f"Disque détecté ({src}) : centre ({self.cx:.0f}, {self.cy:.0f}), "
-                      f"rayon {r:.0f} px.")
+            self._log(_("Disc detected ({src}): centre ({cx:.0f}, {cy:.0f}), radius {r:.0f} px.").format(src=src, cx=self.cx, cy=self.cy, r=r))
         else:
             self.cx, self.cy = self._W / 2.0, self._H / 2.0
-            self._log("⚠ Disque non détecté, même sur les poses — centre au milieu. "
-                      "Réglez au clic-glissé, et le rayon à Maj+molette.")
-        self.lbl_center.setText(f"centre : ({self.cx:.0f}, {self.cy:.0f})")
+            self._log(_("⚠ Disc not detected, even on the exposures — centre in the middle. Set it by "
+                        "click-drag, and the radius with Shift+wheel."))
+        self.lbl_center.setText(_("centre: ({cx:.0f}, {cy:.0f})").format(cx=self.cx, cy=self.cy))
         self._draw_overlay()
 
     def _on_center_at(self, sx, sy):
         if self.base is None:
             return
         self.cx = float(sx); self.cy = float(self._H - 1 - sy)
-        self.lbl_center.setText(f"centre : ({self.cx:.0f}, {self.cy:.0f})")
+        self.lbl_center.setText(_("centre: ({cx:.0f}, {cy:.0f})").format(cx=self.cx, cy=self.cy))
         self._draw_overlay()
 
     def _on_radius_delta(self, direction):
@@ -1723,16 +1704,16 @@ class CompositeWindow(QMainWindow):
     # =========================================================================
     def _compose(self):
         if self.base is None:
-            self._log("Aucune image de base."); return
+            self._log(_("No base image.")); return
         R = float(self.spn_r.value())
         if R <= 0:
-            self._log("⚠ Rayon lunaire nul — cliquez « Détecter le centre »."); return
+            self._log(_("⚠ Lunar radius is zero — click “Detect the centre”.")); return
         needs = (self.grp_moon.isChecked() or self.grp_prom.isChecked()
                  or self.grp_star.isChecked() or self.grp_ref.isChecked())
         if not needs:
-            self._log("Aucune couche activée."); return
+            self._log(_("No layer enabled.")); return
         if not self._items:
-            self._log("⚠ Ajoutez les poses alignées (FITS ou Dossier)."); return
+            self._log(_("⚠ Add the aligned exposures (FITS or Folder).")); return
 
         params = {
             "base": self.base, "items": list(self._items),
@@ -1770,7 +1751,7 @@ class CompositeWindow(QMainWindow):
         self._set_primary(self.btn_save, False)
         self.prog.setValue(0)
         self.btn_abort.setEnabled(True)
-        self._log("━━ Composition…")
+        self._log(_("━━ Composing…"))
         self._worker = ComposeWorker(params)
         self._worker.progress.connect(lambda v, m: (self.prog.setValue(v), self._log(m)))
         self._worker.done.connect(self._on_done)
@@ -1784,7 +1765,7 @@ class CompositeWindow(QMainWindow):
         if self._worker and self._worker.isRunning():
             self._worker.abort()
             self.btn_abort.setEnabled(False)
-            self._log("⏹ Arrêt demandé — fin de l'étape en cours…")
+            self._log(_("⏹ Stop requested — finishing the current step…"))
 
     def _on_worker_finished(self):
         self.btn_go.setEnabled(True)
@@ -1793,7 +1774,7 @@ class CompositeWindow(QMainWindow):
             self.prog.setValue(0)
             # Le vert reste sur « Composer » : rien de nouveau n'est à
             # enregistrer, et `btn_save` n'a pas été réactivé.
-            self._log("⏹ Composition interrompue — rien n'a été produit.")
+            self._log(_("⏹ Composition interrupted — nothing was produced."))
 
     @staticmethod
     def _set_primary(button, on):
@@ -1818,30 +1799,30 @@ class CompositeWindow(QMainWindow):
         self._set_primary(self.btn_go, False)
         self._set_primary(self.btn_save, True)
         self._show(autostretch_display(result))
-        self._log("✓ Composition prête (aperçu autostretch). Ajustez les niveaux "
-                  "ou enregistrez, puis GHS dans Siril.")
+        self._log(_("✓ Composition ready (autostretch preview). Adjust the levels or save, then GHS in "
+                    "Siril."))
 
     def _save_load(self):
         if self.result is None:
             return
         default = str(Path(os.getcwd()) / "hdr_composite.fit")   # dossier Siril
-        f, _ = QFileDialog.getSaveFileName(self, "Enregistrer le composite",
-                                           default, "FITS (*.fit *.fits)")
+        f, __ = QFileDialog.getSaveFileName(self, _("Save the composite"),
+                                           default, _("FITS (*.fit *.fits)"))
         if not f:
             return
         try:
             save_fits(self.result, f)
-            self._log(f"✓ Enregistré : {f}")
+            self._log(_("✓ Saved: {f}").format(f=f))
             try:
                 try:
                     self.siril.cmd("set32bits")
                 except Exception:
                     pass
                 self.siril.cmd(f'load "{Path(f).with_suffix("")}"')
-                self.siril.log(f"EclipseHDR-5-Composite — chargé : {Path(f).name}")
-                self._log("✓ Chargé dans Siril (32 bits).")
+                self.siril.log(_("EclipseHDR-5-Composite — loaded: {name}").format(name=Path(f).name))
+                self._log(_("✓ Loaded in Siril (32 bits)."))
             except Exception:
-                self._log("✓ Enregistré (chargez-le manuellement).")
+                self._log(_("✓ Saved (load it manually)."))
         except Exception as e:
             self._log(f"✗ {e}")
 
@@ -1872,6 +1853,362 @@ class CompositeWindow(QMainWindow):
         super().closeEvent(event)
 
 
+# ═══════════════════════════════════════════════════════════════════════════
+#  Internationalisation / Internationalization
+#
+#  English is the default language. French is built in (_FR below). Any other
+#  language is read from a "<this script's name>.<lang>.json" file placed next
+#  to the script: a {"English text": "translation"} map (see
+#  tools/i18n_template.py to generate a template). The language is the one of
+#  Siril (Preferences → General → Language); the environment variable
+#  ECLIPSEHDR_LANG (e.g. "fr", "de", "pt_BR") overrides it. A missing entry
+#  or file simply leaves the English text.
+# ═══════════════════════════════════════════════════════════════════════════
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+_FR = {
+    "different dimensions: {name}":
+        "dimensions différentes : {name}",
+    "Stacking the {n} long exposures ({v1})…":
+        "Empilement des {n} poses longues ({v1})…",
+    "exposures and HDR have different dimensions":
+        "poses et HDR de dimensions différentes",
+    "Moon layer — removing the inner halo…":
+        "Couche Lune — retrait du halo interne…",
+    "black disc (no signal)":
+        "disque noir (aucun signal)",
+    "no structure above the noise (SNR {snr:.2f})":
+        "aucune structure au-dessus du bruit (SNR {snr:.2f})",
+    "Moon layer SKIPPED: {raison}. No earthshine was recorded — amplifying it would only add grain. Use “Disc floor” for a cosmetic rendering.":
+        "Couche Lune IGNORÉE : {raison}. Aucune lumière cendrée n'a été enregistrée — l'amplifier n'ajouterait que du grain. Utilisez « Plancher du disque » pour un rendu.",
+    "⚠ Lunar disc: {raison}. The layer will amplify noise — tick “Skip if disc is empty”.":
+        "⚠ Disque lunaire : {raison}. La couche va amplifier du bruit — cochez « Ignorer si disque vide ».",
+    "Lunar disc: structure detected (SNR {snr:.1f}) — usable earthshine.":
+        "Disque lunaire : structure détectée (SNR {snr:.1f}) — clair de Terre exploitable.",
+    "Moon layer injected (level {v0:.1f} %, gain ×{g:.3g}).":
+        "Couche Lune injectée (niveau {v0:.1f} %, gain ×{g:.3g}).",
+    "Disc floor: {lvl:.4g} ({v1:.2f} % of the corona).":
+        "Plancher du disque : {lvl:.4g} ({v1:.2f} % de la couronne).",
+    "Prominence layer — {n} short exposure(s)…":
+        "Couche protubérances — {n} pose(s) courte(s)…",
+    "Prominences injected (level {v0:.0f} %, gain ×{g:.3g}).":
+        "Protubérances injectées (niveau {v0:.0f} %, gain ×{g:.3g}).",
+    "Detecting stars (outside the corona)…":
+        "Détection des étoiles (hors couronne)…",
+    "{v0} star(s) kept.":
+        "{v0} étoile(s) retenue(s).",
+    "Stars boosted (gain ×{g:.3g}).":
+        "Étoiles rehaussées (gain ×{g:.3g}).",
+    "Neutralising the corona…":
+        "Neutralisation de la couronne…",
+    "Corona neutralised (R/G/B balance ×{v0:.3f}/{v1:.3f}/{v2:.3f}).":
+        "Couronne neutralisée (balance R/V/B ×{v0:.3f}/{v1:.3f}/{v2:.3f}).",
+    "Pure red: green removed on {touched} hot px (yellow/orange → red).":
+        "Rouge pur : vert retiré sur {touched} px chauds (jaune/orange → rouge).",
+    "Disc: {cur:.5g} → {new:.5g} (sky background {lvl:.5g}).":
+        "Disque : {cur:.5g} → {new:.5g} (fond de ciel {lvl:.5g}).",
+    "⚠ Disc: no usable sky-background area — level unchanged.":
+        "⚠ Disque : pas de zone de fond de ciel exploitable — niveau inchangé.",
+    "⚠ Disc: radius {R:.0f} px too small — background levelling not applied.":
+        "⚠ Disque : rayon {R:.0f} px trop petit — mise au niveau du fond non appliquée.",
+    "Inner corona layer — reference exposure {name}…":
+        "Couche couronne interne — pose de référence {name}…",
+    "reference exposure and base have different dimensions":
+        "pose de référence et base de dimensions différentes",
+    "⚠ Inner corona layer skipped: too few valid pixels (saturated or below the noise).":
+        "⚠ Couche couronne interne ignorée : trop peu de pixels valides (saturés ou sous le bruit).",
+    "Inner corona overlaid: mask over {cover:.1f} % of the image, {sat} saturated px of which {recol} recoloured from their surroundings, level re-matched per radius (median gain ×{gain:.3g}).":
+        "Couronne interne superposée : masque sur {cover:.1f} % de l'image, {sat} px saturés dont {recol} recolorés d'après leur pourtour, niveau recalé par rayon (gain médian ×{gain:.3g}).",
+    "Composition finished.":
+        "Composition terminée.",
+    "Fit image to window":
+        "Ajuster l'image à la fenêtre",
+    "Actual size: one image pixel = one screen pixel":
+        "Taille réelle : un pixel image = un pixel écran",
+    "Zoom in":
+        "Zoom avant",
+    "Zoom out":
+        "Zoom arrière",
+    "EclipseHDR 5 · Composite — Moon, prominences, stars — v{VERSION}":
+        "EclipseHDR 5 · Composite — Lune, protubérances, étoiles — v{VERSION}",
+    "Base image (merged HDR)":
+        "Image de base (HDR fusionné)",
+    "⟳ Siril image":
+        "⟳ Image Siril",
+    "File…":
+        "Fichier…",
+    "Aligned exposures (the ones from FusionHDR)":
+        "Poses alignées (celles de FusionHDR)",
+    "File":
+        "Fichier",
+    "Exp (s)":
+        "Expo (s)",
+    "Add:":
+        "Ajouter :",
+    "Folder":
+        "Dossier",
+    "Remove all":
+        "Tout retirer",
+    "Lunar disc":
+        "Disque lunaire",
+    "◎ Detect the centre":
+        "◎ Détecter le centre",
+    "centre: —":
+        "centre : —",
+    "Radius (px):":
+        "Rayon (px) :",
+    "☾ Moon — earthshine":
+        "☾ Lune — clair de Terre",
+    "Long exposures (N):":
+        "Poses longues (N) :",
+    "Remove the inner halo":
+        "Retirer le halo interne",
+    "Level (% corona):":
+        "Niveau (% couronne) :",
+    "The median of the earthshine disc is brought to this % of the inner corona (P99.9 of the HDR). Cosmetic: adjust.":
+        "La médiane du disque cendré est amenée à ce % de la couronne interne (P99,9 du HDR). Esthétique : ajustez.",
+    "Disc floor (%):":
+        "Plancher du disque (%) :",
+    "Raises the disc to a uniform dark grey, as a % of the corona.\nInvents no detail — purely cosmetic — but the disc stops\nreading as a black hole in the image. Use it when your long\nexposures contain NO earthshine (the log says so).\n0.10 to 0.30 % is generally enough.":
+        "Relève le disque à un gris sombre uniforme, en % de la couronne.\nN'invente aucun détail — purement cosmétique — mais le disque cesse\nde lire comme un trou noir dans l'image. À utiliser quand vos poses\nlongues ne contiennent PAS de lumière cendrée (le journal le dit).\n0,10 à 0,30 % suffit généralement.",
+    "Skip if disc is empty (no earthshine)":
+        "Ignorer si disque vide (pas de clair de Terre)",
+    "Measures the structure present in the disc and compares it with the noise.\nIf the long exposures are black there — the usual case: earthshine\nneeds several seconds of exposure — the layer is simply skipped,\ninstead of amplifying grain. The log gives the reason.\nThe “Disc floor” is still applied.":
+        "Mesure la structure présente dans le disque et la compare au bruit.\nSi les poses longues y sont noires — cas courant : le clair de Terre\ndemande plusieurs secondes de pose — la couche est simplement passée,\nau lieu d'amplifier du grain. Le journal indique la raison.\nLe « Plancher du disque » reste appliqué, lui.",
+    "🌟 Inner corona — reference exposure":
+        "🌟 Couronne interne — pose de référence",
+    "Exposure:":
+        "Pose :",
+    "The exposure (among those in the list) that renders the corona\nnear the limb best. It is overlaid on Corona's result; its\ncontent makes the mask: radial window, saturated zones excluded,\nsignal above the noise. Its level is re-matched radius by radius\nto the base: only its structure and colour are taken.":
+        "La pose (parmi celles de la liste) qui rend le mieux la couronne\nproche du limbe. Elle est superposée au résultat de Corona ; son\ncontenu fait le masque : fenêtre radiale, zones saturées exclues,\nsignal au-dessus du bruit. Son niveau est recalé rayon par rayon\nsur la base : seules sa structure et sa couleur sont reprises.",
+    "Reach (% of radius):":
+        "Portée (% du rayon) :",
+    "How far the exposure replaces the base, from the limb. The outer edge of the mask is a fade.":
+        "Jusqu'où la pose remplace la base, depuis le limbe. Le bord extérieur du masque est un fondu.",
+    "Min. brightness (% of max):":
+        "Luminosité min. (% du max) :",
+    "Overlays only what is BRIGHT enough in the exposure: black and\ndark areas are left to the base. Threshold as a % of the brightest\npoint of the exposure in the zone; soft transition from 0.5× to 1.5× the\nthreshold. 0 = no threshold (only the noise is discarded).":
+        "Ne superpose que ce qui est assez LUMINEUX dans la pose : le noir et\nle sombre sont laissés à la base. Seuil en % du point le plus clair\nde la pose dans la zone ; transition douce de 0,5× à 1,5× le seuil.\n0 = aucun seuil (seul le bruit est écarté).",
+    "Opacity (%):":
+        "Opacité (%) :",
+    "🔥 Prominences — short exposures":
+        "🔥 Protubérances — poses courtes",
+    "Short exposures (N):":
+        "Poses courtes (N) :",
+    "Ring thickness (px):":
+        "Épaisseur anneau (px) :",
+    "Thin (2–8 px) = limb prominences only; wide = risk of boosting the roots of the streamers.":
+        "Fin (2–8 px) = protubérances du limbe seulement ; large = risque de booster les racines des streamers.",
+    "Colour saturation (×):":
+        "Saturation couleur (×) :",
+    "Pre-amplifies the colour of the prominences so that it survives the GHS stretch (which crushes chrominance near white).":
+        "Pré-amplifie la couleur des protubérances pour qu'elle survive à l'étirement GHS (qui écrase la chrominance près du blanc).",
+    "Hα (red) selectivity:":
+        "Sélectivité Hα (rouge) :",
+    "Boosts only what is truly RED (Hα). The corona is white,\nthe prominences red: it is the most reliable discriminant\nwhere they drown in a bright corona.\n0 = any local excess; 1 = red only.":
+        "Ne rehausse que ce qui est réellement ROUGE (Hα). La couronne est\nblanche, les protubérances rouges : c'est le discriminant le plus\nsûr là où elles se noient dans une couronne brillante.\n0 = tout excès local ; 1 = uniquement le rouge.",
+    "✶ Stars — detection + boost":
+        "✶ Étoiles — détection + rehaussement",
+    "Threshold (σ):":
+        "Seuil (σ) :",
+    "Min radius (× Moon R):":
+        "Rayon min (× R lune) :",
+    "Below this, the corona dominates: no detection.":
+        "En deçà, la couronne domine : pas de détection.",
+    "Cross-confirmation (2 half-stacks)":
+        "Confirmation croisée (2 demi-empilements)",
+    "Corona — colour":
+        "Couronne — couleur",
+    "Neutralise (Hα preserved):":
+        "Neutraliser (Hα préservé) :",
+    "The K corona is physically WHITE: any tint is an\nartefact. Desaturating it maximises the saturation CONTRAST with the\nred prominences — the absolute saturation can then be raised\nwith a slider in any photo software.\n0 = unchanged · 1 = perfectly neutral corona.":
+        "La couronne K est physiquement BLANCHE : toute teinte est un\nartefact. La désaturer maximise le RAPPORT de saturation avec les\nprotubérances rouges — la saturation absolue se remonte ensuite\nd'un curseur dans n'importe quel logiciel photo.\n0 = inchangé · 1 = couronne parfaitement neutre.",
+    "Remove the colour cast (balance on the corona)":
+        "Retirer la dominante (balance sur la couronne)",
+    "Equalises the channels on the corona alone, excluding red pixels so as not to whiten the prominences.":
+        "Égalise les canaux sur la couronne seule, en excluant les pixels rouges pour ne pas blanchir les protubérances.",
+    "Pure red (removes green):":
+        "Rouge pur (retire le vert) :",
+    "On pixels where red dominates blue, pulls green towards\nblue: yellow/orange becomes a true red again. White and\nblue do not move.\nMore aggressive than Siril's SCNR, which merely caps\ngreen at the neutral level. 0 = unchanged.":
+        "Sur les pixels où le rouge domine le bleu, ramène le vert vers le\nbleu : le jaune/orange redevient un rouge franc. Le blanc et le\nbleu ne bougent pas.\nPlus agressif que le SCNR de Siril, qui se contente de plafonner\nle vert au niveau neutre. 0 = inchangé.",
+    "Disc at background level (never black)":
+        "Disque au niveau du fond (jamais noir)",
+    "Final guarantee: if a layer left the disc darker than the sky\nbackground (the Moon layer replaces it with the stack of the long\nexposures, black if there is no earthshine), it is brought back\nto the background level. No effect if Corona already did it.":
+        "Garantie finale : si une couche a laissé le disque plus sombre que\nle fond de ciel (la couche Lune le remplace par l'empilement des\nposes longues, noir s'il n'y a pas de clair de Terre), il est\nramené au niveau du fond. Sans effet si Corona l'a déjà fait.",
+    "Click-drag = centre · Shift+wheel = radius · wheel = zoom. Cosmetic composite: adjust the levels by eye, then GHS in Siril.":
+        "Clic-glissé = centre · Maj+molette = rayon · molette = zoom. Composite esthétique : niveaux à ajuster à l'œil, puis GHS dans Siril.",
+    "▶  Compose":
+        "▶  Composer",
+    "Save + load in Siril":
+        "Enregistrer + charger dans Siril",
+    "⏹  Stop":
+        "⏹  Arrêter",
+    "Interrupts the composition in progress. The response is not\ninstantaneous: the stop is checked between two\nsteps, and at each exposure during stacking.":
+        "Interrompt la composition en cours. La réponse n'est\npas instantanée : l'arrêt est examiné entre deux\nétapes, et à chaque pose lors de l'empilement.",
+    "Loading…":
+        "Chargement…",
+    "Loading the base image…":
+        "Chargement de l'image de base…",
+    "Open the HDR":
+        "Ouvrir le HDR",
+    "Base {W}×{H} ({v2}) loaded.":
+        "Base {W}×{H} ({v2}) chargée.",
+    "⚠ {miss} exposure(s) without EXPTIME — they will be treated as the shortest.":
+        "⚠ {miss} pose(s) sans EXPTIME — elles seront traitées comme les plus courtes.",
+    "+ {added} exposure(s), sorted by exposure.":
+        "+ {added} pose(s), triées par exposition.",
+    "Add exposures":
+        "Ajouter des poses",
+    "Exposures folder":
+        "Dossier des poses",
+    "No FITS in this folder.":
+        "Aucun FITS dans ce dossier.",
+    "header of {name}":
+        "en-tête de {name}",
+    "Searching for the disc on the exposures (most reliable source)…":
+        "Recherche du disque sur les poses (source la plus fiable)…",
+    "median of {v0}/{v1} exposure(s)":
+        "médiane de {v0}/{v1} pose(s)",
+    "   {v0} outlier detection(s) discarded.":
+        "   {v0} détection(s) aberrante(s) écartée(s).",
+    "base image (to be checked)":
+        "image de base (à vérifier)",
+    "Disc detected ({src}): centre ({cx:.0f}, {cy:.0f}), radius {r:.0f} px.":
+        "Disque détecté ({src}) : centre ({cx:.0f}, {cy:.0f}), rayon {r:.0f} px.",
+    "⚠ Disc not detected, even on the exposures — centre in the middle. Set it by click-drag, and the radius with Shift+wheel.":
+        "⚠ Disque non détecté, même sur les poses — centre au milieu. Réglez au clic-glissé, et le rayon à Maj+molette.",
+    "centre: ({cx:.0f}, {cy:.0f})":
+        "centre : ({cx:.0f}, {cy:.0f})",
+    "No base image.":
+        "Aucune image de base.",
+    "⚠ Lunar radius is zero — click “Detect the centre”.":
+        "⚠ Rayon lunaire nul — cliquez « Détecter le centre ».",
+    "No layer enabled.":
+        "Aucune couche activée.",
+    "⚠ Add the aligned exposures (FITS or Folder).":
+        "⚠ Ajoutez les poses alignées (FITS ou Dossier).",
+    "━━ Composing…":
+        "━━ Composition…",
+    "⏹ Stop requested — finishing the current step…":
+        "⏹ Arrêt demandé — fin de l'étape en cours…",
+    "⏹ Composition interrupted — nothing was produced.":
+        "⏹ Composition interrompue — rien n'a été produit.",
+    "✓ Composition ready (autostretch preview). Adjust the levels or save, then GHS in Siril.":
+        "✓ Composition prête (aperçu autostretch). Ajustez les niveaux ou enregistrez, puis GHS dans Siril.",
+    "Save the composite":
+        "Enregistrer le composite",
+    "✓ Saved: {f}":
+        "✓ Enregistré : {f}",
+    "EclipseHDR-5-Composite — loaded: {name}":
+        "EclipseHDR-5-Composite — chargé : {name}",
+    "✓ Loaded in Siril (32 bits).":
+        "✓ Chargé dans Siril (32 bits).",
+    "✓ Saved (load it manually).":
+        "✓ Enregistré (chargez-le manuellement).",
+    "colour":
+        "couleur",
+}
+
+_CATALOG = {}
+_LANG = "en"
+
+
+def _(text):
+    """Translate a UI text (English source text → current language)."""
+    return _CATALOG.get(text, text)
+
+
+def _placeholders(text):
+    import string
+    try:
+        return sorted({f[1] for f in string.Formatter().parse(text) if f[1] is not None})
+    except ValueError:
+        return None
+
+
+def _system_language():
+    """Language of the operating system (used when Siril is set to 'system')."""
+    import locale
+    try:
+        code = (locale.getlocale()[0] or "")
+    except Exception:
+        code = ""
+    if not code:
+        code = os.environ.get("LC_ALL") or os.environ.get("LANG") or ""
+    if not code and sys.platform == "darwin":
+        try:
+            code = subprocess.run(["defaults", "read", "-g", "AppleLocale"],
+                                  capture_output=True, text=True, timeout=3).stdout.strip()
+        except Exception:
+            code = ""
+    if not code and sys.platform.startswith("win"):
+        try:
+            import ctypes
+            code = locale.windows_locale.get(
+                ctypes.windll.kernel32.GetUserDefaultUILanguage(), "")
+        except Exception:
+            code = ""
+    return code
+
+
+def _detect_language(siril=None):
+    """Language code: ECLIPSEHDR_LANG > Siril (core.lang) > system. Lower case, 'fr' or 'pt_br'."""
+    lang = os.environ.get("ECLIPSEHDR_LANG", "").strip()
+    if not lang and siril is not None:
+        try:
+            lang = str(siril.get_siril_config("core", "lang") or "").strip()
+        except Exception:
+            lang = ""
+        if not lang:                     # secours : lire le fichier de configuration de Siril
+            try:
+                import configparser
+                cfgdir = Path(siril.get_siril_configdir())
+                inis = sorted(cfgdir.glob("config*.ini"), key=lambda p: p.stat().st_mtime, reverse=True)
+                if inis:
+                    cp = configparser.ConfigParser(interpolation=None)
+                    cp.read(inis[0], encoding="utf-8")
+                    lang = cp.get("core", "lang", fallback="").strip()
+            except Exception:
+                lang = ""
+    if not lang:
+        lang = _system_language()
+    return lang.replace("-", "_").split(".")[0].split("@")[0].lower()
+
+
+def set_language(siril=None, lang=None):
+    """Select the UI language. Returns the code actually used ('en' if none)."""
+    global _CATALOG, _LANG
+    _CATALOG, _LANG = {}, "en"
+    code = (lang or _detect_language(siril) or "en").replace("-", "_").lower()
+    candidates = [code] + ([code.split("_")[0]] if "_" in code else [])
+    here = Path(__file__).resolve()
+    files = {}
+    for f in here.parent.glob(here.stem + ".*.json"):
+        files[f.name[len(here.stem) + 1:-5].replace("-", "_").lower()] = f
+    for cand in candidates:
+        if cand in ("en", ""):
+            return _LANG
+        cat = dict(_FR) if cand == "fr" else {}
+        if cand in files:
+            try:
+                data = json.loads(files[cand].read_text(encoding="utf-8"))
+                for k, v in data.items():
+                    if isinstance(v, str) and v and _placeholders(k) == _placeholders(v):
+                        cat[k] = v
+                    elif isinstance(v, str) and v:
+                        print(f"[i18n] {files[cand].name}: placeholders differ, entry ignored: {k[:50]!r}")
+            except Exception as e:
+                print(f"[i18n] {files[cand].name}: {e}")
+        if cat:
+            _CATALOG, _LANG = cat, cand
+            return _LANG
+    return _LANG
+
+
 def main():
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
@@ -1879,7 +2216,8 @@ def main():
     try:
         siril.connect()
     except Exception as e:
-        print(f"Avertissement : connexion Siril impossible ({e}).")
+        print(f"Warning: cannot connect to Siril ({e}).")
+    set_language(siril)
     win = CompositeWindow(siril)
     win.show()
     app.exec()

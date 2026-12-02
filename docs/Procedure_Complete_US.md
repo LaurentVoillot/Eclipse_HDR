@@ -17,8 +17,10 @@
 
 > Eclipse glasses protect **your eyes**, not the camera; the lens filter protects **the camera**, not your eyes if you look elsewhere. Both are required during the partial phases.
 
-> The scripts' user interface is in French. This guide gives the English meaning of every
-> control, with the on-screen label in *italics*.
+> The scripts' interface follows Siril's language: English by default, French when Siril is
+> in French (other languages through a translation file — see the README). The on-screen
+> labels quoted in *italics* in this guide are the French ones, each with its English
+> meaning.
 
 ---
 
@@ -574,5 +576,5 @@ Field notes:
 
 See the [French annex](Procedure_Complete_FR.md#annexe--effet-de-chaque-réglage) for the
 full field-by-field reference: default value, range, and what changes when you raise or
-lower it, for all five tools. The on-screen labels are in French in both documents, so the
-tables map directly.
+lower it, for all five tools. The on-screen labels in both documents are the French ones, so the
+tables map directly onto the French interface.

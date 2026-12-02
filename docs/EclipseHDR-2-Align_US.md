@@ -11,8 +11,10 @@ exposures on the Moon.
 
 In both modes the tool loads **the sequence currently open in Siril** by default.
 
-> The user interface is in French. This guide gives the English meaning of every
-> control, with the on-screen label in *italics*.
+> The interface follows Siril's language: English by default, French when Siril is in
+> French (other languages through a translation file — see the README). The on-screen
+> labels quoted in *italics* in this guide are the French ones, each with its English
+> meaning.
 
 ---
 

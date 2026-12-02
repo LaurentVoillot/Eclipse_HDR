@@ -77,7 +77,7 @@ import html
 try:
     import sirilpy as s
 except ImportError:
-    print("Erreur : module sirilpy introuvable.")
+    print("Error: sirilpy module not found.")
     sys.exit(1)
 
 s.ensure_installed("numpy", "astropy", "scipy", "PyQt6")
@@ -275,12 +275,12 @@ def save_fits(data: np.ndarray, path: str, exptime=None, note=None, moon=None):
     out = np.asarray(data, dtype=np.float32)
     hdu = fits.PrimaryHDU(out)
     if exptime is not None and exptime > 0:
-        hdu.header["EXPTIME"] = (float(exptime), "s, ecrit par FusionHDR")
+        hdu.header["EXPTIME"] = (float(exptime), "s, written by FusionHDR")
         hdu.header["EXPOSURE"] = (float(exptime), "s, alias de EXPTIME")
     if moon is not None:
-        hdu.header["MOONX"] = (float(moon[0]), "px, centre Lune (EclipseHDR-2-Align)")
-        hdu.header["MOONY"] = (float(moon[1]), "px, centre Lune (EclipseHDR-2-Align)")
-        hdu.header["MOONR"] = (float(moon[2]), "px, rayon Lune (EclipseHDR-2-Align)")
+        hdu.header["MOONX"] = (float(moon[0]), "px, Moon centre (EclipseHDR-2-Align)")
+        hdu.header["MOONY"] = (float(moon[1]), "px, Moon centre (EclipseHDR-2-Align)")
+        hdu.header["MOONR"] = (float(moon[2]), "px, Moon radius (EclipseHDR-2-Align)")
     if note:
         hdu.header["HISTORY"] = note[:70]
     hdu.writeto(path, overwrite=True)
@@ -319,7 +319,7 @@ def to_pixmap(disp: np.ndarray) -> QPixmap:
     else:
         rgb = np.flipud((np.clip(disp, 0, 1) * 255).astype(np.uint8).transpose(1, 2, 0))
         rgb = np.ascontiguousarray(rgb[:, :, :3])
-        h, w, _ = rgb.shape
+        h, w, __ = rgb.shape
         img = QImage(rgb.tobytes(), w, h, 3 * w, QImage.Format.Format_RGB888)
     return QPixmap.fromImage(img)
 
@@ -531,7 +531,7 @@ def _expand(img, shape):
 
 def _gauss_pyr(img, nlev):
     pyr = [img]
-    for _ in range(nlev - 1):
+    for __ in range(nlev - 1):
         pyr.append(_reduce(pyr[-1]))
     return pyr
 
@@ -579,7 +579,7 @@ class HDRWorker(QThread):
         """Ajustement robuste y ≈ α·x + β (3 passes de sigma-clipping)."""
         sel = np.isfinite(x) & np.isfinite(y)
         alpha, beta = 1.0, 0.0
-        for _ in range(3):
+        for __ in range(3):
             if int(sel.sum()) < 100:
                 break
             alpha, beta = _linfit(x[sel], y[sel])
@@ -612,7 +612,7 @@ class HDRWorker(QThread):
         for pos in range(len(order) - 1, 0, -1):
             i_long, i_short = order[pos], order[pos - 1]
             p_l, e_l = items[i_long]; p_s, e_s = items[i_short]
-            d_l, _ = load_fits(p_l); d_s, _ = load_fits(p_s)
+            d_l, __ = load_fits(p_l); d_s, __ = load_fits(p_s)
             v_l = max_chan(d_l); v_s = max_chan(d_s)
             valid = ((v_l > lo_floor) & (v_l < sat_lo) &
                      (v_s > lo_floor) & (v_s < sat_lo))
@@ -624,8 +624,7 @@ class HDRWorker(QThread):
                 st = rl.size // 200_000
                 rl = rl[::st]; rs = rs[::st]
             if rl.size < 500:
-                self.progress.emit(2, f"⚠ Calibration : recouvrement insuffisant "
-                                      f"{Path(p_s).name} ↔ {Path(p_l).name} — ignorée.")
+                self.progress.emit(2, _("⚠ Calibration: insufficient overlap {name} ↔ {name2} — skipped.").format(name=Path(p_s).name, name2=Path(p_l).name))
                 fits.append((i_short, 1.0, 0.0, Path(p_s).name, Path(p_l).name))
                 continue
             alpha, beta = self._fit_pair(rl, rs)              # court ≈ α·long + β
@@ -640,14 +639,14 @@ class HDRWorker(QThread):
         # eux-mêmes sont faux. Les chaîner amplifierait la pose la plus courte
         # d'un facteur énorme (×177 sur 8 crans) et brûlerait toute l'image.
         # Dans ce cas : on n'applique RIEN (comportement homogène) et on le dit.
-        gains = [1.0 / a for _, a, _, _, _ in fits if a > 0]
+        gains = [1.0 / a for __, a, __, __, __ in fits if a > 0]
         gmed = float(np.median(gains)) if gains else 1.0
         if not (0.8 < gmed < 1.25):
             self.progress.emit(2,
-                f"⚠ Calibration croisée DÉSACTIVÉE : écart médian de ×{gmed:.2f} par "
-                f"cran entre poses voisines. Ce n'est pas un résidu — vos temps de "
-                f"pose sont faux (rapport ~×{gmed:.1f} par cran). Saisissez les vraies "
-                f"valeurs EXIF dans la colonne « Expo (s) » plutôt que de les estimer.")
+                _("⚠ Cross-calibration DISABLED: median discrepancy of ×{gmed:.2f} per step between "
+                  "neighbouring exposures. This is not a residual — your exposure times are wrong "
+                  "(ratio ~×{gmed2:.1f} per step). Enter the true EXIF values in the “Exp (s)” column "
+                  "instead of estimating them.").format(gmed=gmed, gmed2=gmed))
             return corr
 
         # ── Passe 2 : chaînage vers la pose la plus longue (référence) ───────
@@ -656,8 +655,7 @@ class HDRWorker(QThread):
             A = A_next / alpha
             B = B_next - A_next * beta / alpha
             corr[i_short] = (A, B)
-            self.progress.emit(2, f"Calibration {nm_s} ↔ {nm_l} : "
-                                  f"gain {1.0/alpha:.4f}, offset {-beta/alpha:.3g}")
+            self.progress.emit(2, _("Calibration {nm_s} ↔ {nm_l}: gain {v2:.4f}, offset {v3:.3g}").format(nm_s=nm_s, nm_l=nm_l, v2=1.0/alpha, v3=-beta/alpha))
             A_next, B_next = A, B
         return corr
 
@@ -673,28 +671,27 @@ class HDRWorker(QThread):
             norm    = self.p["normalize"]
             n = len(items)
             if n < 2:
-                self.error.emit("Ajouter au moins deux poses.")
+                self.error.emit(_("Add at least two exposures."))
                 return
 
             # Poses en entiers 8/16 bits ? La couronne faible (~1e-3 de la
             # pleine échelle) n'y a que ~65 niveaux → postérisation (terrasses
             # le long des isophotes) impossible à rattraper en aval.
             try:
-                bps = {int(fits.getheader(p).get("BITPIX", -32)) for p, _ in items}
+                bps = {int(fits.getheader(p).get("BITPIX", -32)) for p, __ in items}
                 if any(b in (8, 16) for b in bps):
                     self.progress.emit(1,
-                        "⚠ Poses en entiers 8/16 bits détectées. Si ce sont des "
-                        "masters, refaites leur empilement en 32 bits (option -32b "
-                        "de stack) — sinon la postérisation résiduelle persistera "
-                        "malgré la fusion 32 bits. (Des sous-poses 16 bits sorties "
-                        "de « convert » sont normales : Siril les écrit ainsi.)")
+                        _("⚠ 8/16-bit integer exposures detected. If these are masters, redo their stacking in "
+                          "32 bits (stack -32b option) — otherwise the residual posterisation will persist "
+                          "despite the 32-bit merge. (16-bit sub-exposures from “convert” are normal: Siril "
+                          "writes them that way.)"))
             except Exception:
                 pass
 
             # Calibration croisée anti-bandes (modes radiométriques seulement)
             corr = {i: (1.0, 0.0) for i in range(n)}
             if self.p.get("xcal", True) and mode != "mertens":
-                self.progress.emit(2, "Calibration croisée des poses (anti-bandes)…")
+                self.progress.emit(2, _("Cross-calibrating the exposures (anti-banding)…"))
                 corr = self._cross_calibrate(items, fs, sat_lo, bg_sub, bg_pct)
 
             if mode == "threshold":
@@ -703,8 +700,8 @@ class HDRWorker(QThread):
                 # elle n'est pas saturée → la plus longue non saturée gagne.
                 order = sorted(range(n), key=lambda i: items[i][1])
                 p0, e0 = items[order[0]]
-                self.progress.emit(int(100*1/(n+1)), f"Base : {Path(p0).name}")
-                base, _ = load_fits(p0)
+                self.progress.emit(int(100*1/(n+1)), _("Base: {name}").format(name=Path(p0).name))
+                base, __ = load_fits(p0)
                 hdr = self._radiance(base, e0, bg_sub, bg_pct)
                 A0, B0 = corr[order[0]]
                 hdr = A0 * hdr + B0
@@ -712,9 +709,9 @@ class HDRWorker(QThread):
                     if self._abort:
                         return
                     path, exp = items[idx]
-                    data, _ = load_fits(path)
+                    data, __ = load_fits(path)
                     if data.shape != hdr.shape:
-                        self.error.emit(f"Dimensions différentes : {Path(path).name}")
+                        self.error.emit(_("Different dimensions: {name}").format(name=Path(path).name))
                         return
                     val = max_chan(data)                       # pré-radiance
                     w   = 1.0 - smoothstep(sat_lo, sat_hi, val)  # 1 si OK, 0 si saturé
@@ -733,7 +730,7 @@ class HDRWorker(QThread):
                 # saturation → les hautes lumières ne sont jamais cramées.
                 sigma = 0.2
                 paths = [it[0] for it in items]
-                d0, _ = load_fits(paths[0]); d0 = d0 / fs
+                d0, __ = load_fits(paths[0]); d0 = d0 / fs
                 H, W = d0.shape[-2], d0.shape[-1]
                 nchan = 1 if d0.ndim == 2 else d0.shape[0]
                 # Pyramide quasi complète : plus de niveaux = mélange plus complet
@@ -745,9 +742,9 @@ class HDRWorker(QThread):
                 for j, p in enumerate(paths):
                     if self._abort:
                         return
-                    data, _ = load_fits(p)
+                    data, __ = load_fits(p)
                     if data.shape[-2:] != (H, W):
-                        self.error.emit(f"Dimensions différentes : {Path(p).name}")
+                        self.error.emit(_("Different dimensions: {name}").format(name=Path(p).name))
                         return
                     data = np.clip(data / fs, 0.0, 1.0)
                     lum = data if data.ndim == 2 else data.mean(axis=0)
@@ -756,14 +753,14 @@ class HDRWorker(QThread):
                             + 1e-12).astype(np.float32)
                     wmaps.append(wmap)
                     wsum = wmap if wsum is None else wsum + wmap
-                    self.progress.emit(5 + int(35*(j+1)/n), f"poids {j+1}/{n}")
+                    self.progress.emit(5 + int(35*(j+1)/n), _("weights {v0}/{n}").format(v0=j+1, n=n))
                 wsum = np.where(wsum <= 0, 1e-12, wsum)
                 # Passe 2 : pyramide laplacienne mélangée
-                blend = [[None] * nchan for _ in range(nlev)]
+                blend = [[None] * nchan for __ in range(nlev)]
                 for j, p in enumerate(paths):
                     if self._abort:
                         return
-                    data, _ = load_fits(p); data = np.clip(data / fs, 0.0, 1.0)
+                    data, __ = load_fits(p); data = np.clip(data / fs, 0.0, 1.0)
                     gw = _gauss_pyr(wmaps[j] / wsum, nlev)
                     chans = to_channels(data)
                     for ci in range(nchan):
@@ -772,7 +769,7 @@ class HDRWorker(QThread):
                             contrib = gw[l] * lp[l]
                             blend[l][ci] = (contrib if blend[l][ci] is None
                                             else blend[l][ci] + contrib)
-                    self.progress.emit(40 + int(55*(j+1)/n), f"fusion {j+1}/{n}")
+                    self.progress.emit(40 + int(55*(j+1)/n), _("merging {v0}/{n}").format(v0=j+1, n=n))
                 outs = [_collapse([blend[l][ci] for l in range(nlev)])
                         for ci in range(nchan)]
                 hdr = np.clip(outs[0] if nchan == 1 else np.stack(outs), 0.0, 1.0)
@@ -800,13 +797,13 @@ class HDRWorker(QThread):
                 for k, (path, exp) in enumerate(items, start=1):
                     if self._abort:
                         return
-                    d0, _ = load_fits(path)
+                    d0, __ = load_fits(path)
                     det = detect_moon_disk(max_chan(d0))
                     circles.append(det)
                     del d0
                     self.progress.emit(int(20*k/n),
-                        f"Lune {k}/{n} : " + (f"r={det[2]:.0f}px" if det else
-                        "non détectée (pose conservée, cercle médian appliqué)"))
+                        _("Moon {k}/{n}: ").format(k=k, n=n) + (_("r={v0:.0f}px").format(v0=det[2]) if det else
+                        _("not detected (exposure kept, median circle applied)")))
                 rs_det = [c[2] for c in circles if c]
                 circles_prom = list(circles)      # cercles pour les PROTUBÉRANCES
                 if rs_det:
@@ -828,12 +825,10 @@ class HDRWorker(QThread):
                         n_fill = sum(1 for c in circles if c is None)
                         circles_prom = [c if c else (cx_m, cy_m, r_m) for c in circles]
                         self.progress.emit(20,
-                            f"Lune : cercle médian ({cx_m:.0f},{cy_m:.0f}) r={r_m:.0f}px "
-                            f"appliqué à {n_fill} pose(s) pour les protubérances "
-                            f"seulement (masque lunaire inchangé).")
+                            _("Moon: median circle ({cx_m:.0f},{cy_m:.0f}) r={r_m:.0f}px applied to {n_fill} "
+                              "exposure(s) for the prominences only (lunar mask unchanged).").format(cx_m=cx_m, cy_m=cy_m, r_m=r_m, n_fill=n_fill))
                 if not any(circles):
-                    self.progress.emit(20, "⚠ Lune détectée sur aucune pose : masque "
-                                           "lunaire désactivé.")
+                    self.progress.emit(20, _("⚠ Moon detected on no exposure: lunar mask disabled."))
                 H0 = W0 = None
                 moon_grid = None
                 all_moon = None        # min des masques : toutes les poses d'accord
@@ -852,9 +847,9 @@ class HDRWorker(QThread):
                 for k, (path, exp) in enumerate(items, start=1):
                     if self._abort:
                         return
-                    data, _ = load_fits(path)
+                    data, __ = load_fits(path)
                     if num is not None and data.shape != num.shape:
-                        self.error.emit(f"Dimensions différentes : {Path(path).name}")
+                        self.error.emit(_("Different dimensions: {name}").format(name=Path(path).name))
                         return
                     val = max_chan(data)                   # pré-radiance (ADU)
                     satm = val >= (self.p["sat_frac"] * fs)
@@ -889,8 +884,7 @@ class HDRWorker(QThread):
                                     mband |= np.abs(dd - c[2]) < (margin + 8.0)
                             de = distance_transform_edt(~mband)
                             limbM = np.clip(1.0 - de / 10.0, 0.0, 1.0).astype(np.float32)
-                            self.progress.emit(22, "Limbe mono-pose : bande de "
-                                f"{int(mband.sum())} px prise de la pose la plus courte.")
+                            self.progress.emit(22, _("Single-exposure limb: {v0} px band taken from the shortest exposure.").format(v0=int(mband.sum())))
                     # Masque lunaire CONTINU, fondé sur le DÉSACCORD entre poses :
                     #   • toutes les poses voient la Lune  → toutes votent
                     #     (disque cohérent et sombre, aucune zone sans poids) ;
@@ -931,8 +925,7 @@ class HDRWorker(QThread):
                         c_k = circles_prom[k - 1]   # cercle comblé (voir passe 1)
                         if c_k is None:
                             self.progress.emit(int(100*k/(n+1)),
-                                f"⚠ Protubérances : cercle lunaire non détecté sur "
-                                f"{Path(path).name} — pose ignorée pour l'union.")
+                                _("⚠ Prominences: lunar circle not detected on {name} — exposure ignored for the union.").format(name=Path(path).name))
                         else:
                             rr = np.hypot(moon_grid[1] - c_k[0], moon_grid[0] - c_k[1])
                             nb_r = int(rr.max()) + 1
@@ -958,8 +951,7 @@ class HDRWorker(QThread):
                         den += w
                     pc_sat = 100.0 * float(satm.mean())
                     self.progress.emit(int(100*k/(n+1)),
-                                       f"{k}/{n}  —  {Path(path).name}  "
-                                       f"[zone saturée {pc_sat:.1f} % + marge {margin:.0f}px]")
+                                       _("{k}/{n}  —  {name}  [saturated area {pc_sat:.1f} % + margin {margin:.0f}px]").format(k=k, n=n, name=Path(path).name, pc_sat=pc_sat, margin=margin))
                 den = np.where(den <= 0, 1e-12, den)
                 hdr = num / den
                 # Comblement là où la saturation a tout retiré (et seulement
@@ -976,8 +968,7 @@ class HDRWorker(QThread):
                         fb = fb[None, :, :]
                     hdr = (1.0 - fb) * hdr + fb * np.maximum(rmax, 0.0)
                     self.progress.emit(int(100*n/(n+1)),
-                        f"Zones saturées partout : {n_px} px sur la borne "
-                        f"inférieure (pose la plus courte).")
+                        _("Saturated everywhere: {n_px} px on the lower bound (shortest exposure).").format(n_px=n_px))
                 # ── Superposition des protubérances SANS halo (proposition
                 # utilisateur) : de chaque pose courte on n'extrait QUE les
                 # excès localisés au-dessus de sa ligne de base azimutale (=
@@ -992,8 +983,7 @@ class HDRWorker(QThread):
                     if n_boost:
                         hdr = hdr + detail_union
                         self.progress.emit(int(100*n/(n+1)),
-                            f"Protubérances : union de {prom_n} pose(s) courte(s), "
-                            f"{n_boost} px ajoutés (sans halo).")
+                            _("Prominences: union of {prom_n} short exposure(s), {n_boost} px added (no halo).").format(prom_n=prom_n, n_boost=n_boost))
 
             elif mode == "mle":
                 # Variance minimale (Granados 2010) : poids pixel = 1/Var(radiance)
@@ -1005,9 +995,9 @@ class HDRWorker(QThread):
                 for k, (path, exp) in enumerate(items, start=1):
                     if self._abort:
                         return
-                    data, _ = load_fits(path)
+                    data, __ = load_fits(path)
                     if num is not None and data.shape != num.shape:
-                        self.error.emit(f"Dimensions différentes : {Path(path).name}")
+                        self.error.emit(_("Different dimensions: {name}").format(name=Path(path).name))
                         return
                     val = max_chan(data)                       # pré-radiance (ADU)
                     a_i, b_i = estimate_noise_model(val, sat_lo)
@@ -1036,8 +1026,7 @@ class HDRWorker(QThread):
                         num += contrib_n
                         den += w
                     self.progress.emit(int(100*k/(n+1)),
-                                       f"{k}/{n}  —  {Path(path).name}  "
-                                       f"[σ² = {a_i:.3g} + {b_i:.3g}·I]")
+                                       _("{k}/{n}  —  {name}  [σ² = {a_i:.3g} + {b_i:.3g}·I]").format(k=k, n=n, name=Path(path).name, a_i=a_i, b_i=b_i))
                 den = np.where(den <= 0, 1e-12, den)
                 hdr = num / den
 
@@ -1049,9 +1038,9 @@ class HDRWorker(QThread):
                 for k, (path, exp) in enumerate(items, start=1):
                     if self._abort:
                         return
-                    data, _ = load_fits(path)
+                    data, __ = load_fits(path)
                     if num is not None and data.shape != num.shape:
-                        self.error.emit(f"Dimensions différentes : {Path(path).name}")
+                        self.error.emit(_("Different dimensions: {name}").format(name=Path(path).name))
                         return
                     val = max_chan(data)
                     w   = float(exp) * (1.0 - smoothstep(sat_lo, sat_hi, val))
@@ -1088,7 +1077,7 @@ class HDRWorker(QThread):
             # le master reste ainsi proportionnel à t × luminance, seule condition
             # pour que la fusion finale des masters soit juste. EXPTIME est écrit
             # dans l'en-tête → plus aucune saisie manuelle ensuite.
-            exps = [float(e) for _, e in items if e and e > 0]
+            exps = [float(e) for __, e in items if e and e > 0]
             uniform_t = None
             if len(exps) == len(items) and exps:
                 if max(exps) <= 1.005 * min(exps):
@@ -1103,13 +1092,12 @@ class HDRWorker(QThread):
                 out_exptime = uniform_t / s              # EXPTIME effectif
                 hdr = np.maximum(hdr, 0.0).astype(np.float32)
                 self.progress.emit(99,
-                    f"Poses toutes à {uniform_t:g} s : échelle radiométrique "
-                    f"conservée, EXPTIME={out_exptime:.6g} s écrit dans l'en-tête.")
+                    _("All exposures at {uniform_t:g} s: radiometric scale preserved, "
+                      "EXPTIME={out_exptime:.6g} s written to the header.").format(uniform_t=uniform_t, out_exptime=out_exptime))
                 if abs(uniform_t - 1.0) < 1e-9:
                     self.progress.emit(99,
-                        "⚠ Le temps de pose vaut 1 — s'il vient de « Estimer les "
-                        "expositions » c'est une valeur RELATIVE, inutilisable pour "
-                        "la fusion finale. Saisissez la vraie vitesse.")
+                        _("⚠ The exposure time is 1 — if it comes from “Estimate exposures” it is a RELATIVE "
+                          "value, unusable for the final merge. Enter the true shutter speed."))
             elif norm and mode != "mertens":
                 m = float(np.percentile(hdr, 99.99))
                 if m <= 0:
@@ -1124,7 +1112,7 @@ class HDRWorker(QThread):
                             v <= k, v,
                             k + (1.0 - k) * np.tanh((v - k) / (1.0 - k)))
                     hdr = np.maximum(hdr, 0.0).astype(np.float32)
-            self.progress.emit(100, "Fusion terminée.")
+            self.progress.emit(100, _("Merge finished."))
             self.done.emit(hdr.astype(np.float32), out_exptime)
         except Exception as e:
             self.error.emit(str(e))
@@ -1169,10 +1157,10 @@ class ZoomBar(QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(self.GAP)
         for txt, tip, fn in (
-                ("Fit", "Ajuster l'image à la fenêtre", self.fit),
-                ("1:1", "Taille réelle : un pixel image = un pixel écran", self.actual),
-                ("+", "Zoom avant", lambda: self.zoom(self.STEP)),
-                ("\u2212", "Zoom arrière", lambda: self.zoom(1.0 / self.STEP))):
+                ("Fit", _("Fit image to window"), self.fit),
+                ("1:1", _("Actual size: one image pixel = one screen pixel"), self.actual),
+                ("+", _("Zoom in"), lambda: self.zoom(self.STEP)),
+                ("\u2212", _("Zoom out"), lambda: self.zoom(1.0 / self.STEP))):
             b = QPushButton(txt, self)
             b.setObjectName("BtnZoom")
             b.setFixedSize(self.BTN_W, self.BTN_H)
@@ -1204,7 +1192,7 @@ class FusionHDRWindow(QMainWindow):
     def __init__(self, siril):
         super().__init__()
         self.siril = siril
-        self.setWindowTitle(f"EclipseHDR 3 · FusionHDR — zones non saturées — v{VERSION}")
+        self.setWindowTitle(_("EclipseHDR 3 · FusionHDR — unsaturated zones — v{VERSION}").format(VERSION=VERSION))
         self.setMinimumSize(1000, 660)
         self.setStyleSheet(DARK_SS)
 
@@ -1244,133 +1232,133 @@ class FusionHDRWindow(QMainWindow):
         inner = QWidget()
         lv = QVBoxLayout(inner); lv.setContentsMargins(0, 0, 6, 0); lv.setSpacing(6)
 
-        grp = QGroupBox("Poses (déjà alignées, linéaires)")
+        grp = QGroupBox(_("Exposures (already aligned, linear)"))
         gv = QVBoxLayout(grp)
         self.table = QTableWidget(0, 3)
-        self.table.setHorizontalHeaderLabels(["Fichier", "Expo (s)", "Max"])
+        self.table.setHorizontalHeaderLabels([_("File"), _("Exp (s)"), _("Max")])
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.itemChanged.connect(self._on_item_edited)
         gv.addWidget(self.table)
-        b_cur = QPushButton("⟳ Séquence Siril courante")
-        b_cur.setToolTip("Charge les images de la séquence actuellement ouverte dans "
-                         "Siril (fait automatiquement au lancement).")
+        b_cur = QPushButton(_("⟳ Current Siril sequence"))
+        b_cur.setToolTip(_("Loads the images of the sequence currently open in Siril (done automatically at "
+                           "launch)."))
         b_cur.clicked.connect(lambda: self._load_current_sequence(announce=True))
         gv.addWidget(b_cur)
         add_row = QHBoxLayout()
-        add_row.addWidget(QLabel("Ajouter :"))
-        for txt, fn in (("FITS", self._add_files), ("Séquence", self._add_sequence),
-                        ("Dossier", self._add_folder)):
+        add_row.addWidget(QLabel(_("Add:")))
+        for txt, fn in (("FITS", self._add_files), (_("Sequence"), self._add_sequence),
+                        (_("Folder"), self._add_folder)):
             b = QPushButton(txt); b.clicked.connect(fn); add_row.addWidget(b)
         add_row.addStretch()
         gv.addLayout(add_row)
         rm_row = QHBoxLayout()
-        rm_row.addWidget(QLabel("Retirer :"))
-        for txt, fn in (("La sélection", self._remove_sel), ("Tout", self._clear)):
+        rm_row.addWidget(QLabel(_("Remove:")))
+        for txt, fn in ((_("Selection"), self._remove_sel), (_("All"), self._clear)):
             b = QPushButton(txt); b.clicked.connect(fn); rm_row.addWidget(b)
         rm_row.addStretch()
         gv.addLayout(rm_row)
-        b_est = QPushButton("Estimer les expositions (recouvrement)")
-        b_est.setToolTip("Calcule des rapports d'exposition relatifs à partir des\n"
-                         "pixels non saturés communs — utile si les temps de pose\n"
-                         "sont inconnus ou identiques.")
+        b_est = QPushButton(_("Estimate exposures (overlap)"))
+        b_est.setToolTip(_("Computes relative exposure ratios from the common\n"
+                           "unsaturated pixels — useful if the exposure times are\n"
+                           "unknown or identical."))
         b_est.clicked.connect(self._estimate_exposures)
         gv.addWidget(b_est)
         lv.addWidget(grp)
 
-        grp2 = QGroupBox("Fusion")
+        grp2 = QGroupBox(_("Merge"))
         g2 = QGridLayout(grp2)
-        g2.addWidget(QLabel("Mode :"), 0, 0)
+        g2.addWidget(QLabel(_("Mode:")), 0, 0)
         self.cmb_mode = QComboBox()
-        self.cmb_mode.addItems(["Remplacement par seuil", "Mélange pondéré (SNR)",
-                                "Fusion d'expositions (Mertens)",
-                                "Variance minimale (MLE)",
-                                "Zones non saturées (spatial)"])
+        self.cmb_mode.addItems([_("Threshold replacement"), _("Weighted blend (SNR)"),
+                                _("Exposure fusion (Mertens)"),
+                                _("Minimum variance (MLE)"),
+                                _("Unsaturated zones (spatial)")])
         self.cmb_mode.setCurrentIndex(4)          # v1.2 : zones par défaut
         self.cmb_mode.currentIndexChanged.connect(self._on_mode_changed)
         self.cmb_mode.setToolTip(
-            "Zones non saturées : masque dur de saturation par pose, étendu\n"
-            "d'une marge (la saturation contamine son voisinage), fondu SPATIAL\n"
-            "sur la distance au masque → relais entre poses en pleine zone\n"
-            "linéaire, pas de marche le long des isophotes. Pondération MLE\n"
-            "parmi les poses valides.")
+            _("Unsaturated zones: hard saturation mask per exposure, extended\n"
+              "by a margin (saturation contaminates its neighbourhood), SPATIAL\n"
+              "fade over the distance to the mask → hand-over between exposures\n"
+              "within the fully linear zone, no step along the isophotes. MLE\n"
+              "weighting among the valid exposures."))
         g2.addWidget(self.cmb_mode, 0, 1)
-        g2.addWidget(QLabel("Pleine échelle :"), 1, 0)
+        g2.addWidget(QLabel(_("Full scale:")), 1, 0)
         self.cmb_fs = QComboBox()
-        self.cmb_fs.addItems(["Auto (max des poses)", "1.0 (normalisé)", "65535 (16 bits)"])
+        self.cmb_fs.addItems([_("Auto (max of exposures)"), _("1.0 (normalised)"), _("65535 (16 bits)")])
         g2.addWidget(self.cmb_fs, 1, 1)
-        g2.addWidget(QLabel("Seuil saturation :"), 2, 0)
+        g2.addWidget(QLabel(_("Saturation threshold:")), 2, 0)
         self.spn_sat = QDoubleSpinBox()
         self.spn_sat.setRange(0.50, 1.0); self.spn_sat.setSingleStep(0.01)
         self.spn_sat.setDecimals(2); self.spn_sat.setValue(0.85)
         g2.addWidget(self.spn_sat, 2, 1)
-        g2.addWidget(QLabel("Transition (× éch.) :"), 3, 0)
+        g2.addWidget(QLabel(_("Transition (× scale):")), 3, 0)
         self.spn_feather = QDoubleSpinBox()
         self.spn_feather.setRange(0.0, 0.5); self.spn_feather.setSingleStep(0.02)
         self.spn_feather.setDecimals(2); self.spn_feather.setValue(0.20)
         g2.addWidget(self.spn_feather, 3, 1)
-        self.grp_zone = QGroupBox("Zones non saturées")
+        self.grp_zone = QGroupBox(_("Unsaturated zones"))
         gz = QGridLayout(self.grp_zone)
-        gz.addWidget(QLabel("Marge zone saturée (px) :"), 0, 0)
+        gz.addWidget(QLabel(_("Saturated-zone margin (px):")), 0, 0)
         self.spn_margin = QSpinBox()
         self.spn_margin.setRange(0, 500); self.spn_margin.setValue(20)
-        self.spn_margin.setToolTip("Mode Zones : exclusion étendue de N px autour de "
-                                   "chaque zone saturée (bavure, halo, non-linéarité).")
+        self.spn_margin.setToolTip(_("Zones mode: extended exclusion of N px around each saturated zone (smear, halo, "
+                                     "non-linearity)."))
         gz.addWidget(self.spn_margin, 0, 1)
-        gz.addWidget(QLabel("Fondu spatial (px) :"), 1, 0)
+        gz.addWidget(QLabel(_("Spatial fade (px):")), 1, 0)
         self.spn_sfeather = QSpinBox()
         self.spn_sfeather.setRange(1, 500); self.spn_sfeather.setValue(20)
-        self.spn_sfeather.setToolTip("Mode Zones : rampe de poids sur la distance au "
-                                     "masque (0 au bord de la marge → 1 à N px).")
+        self.spn_sfeather.setToolTip(_("Zones mode: weight ramp over the distance to the mask (0 at the edge of the margin "
+                                       "→ 1 at N px)."))
         gz.addWidget(self.spn_sfeather, 1, 1)
-        self.chk_prom = QCheckBox("Protubérances : superposition sans halo")
+        self.chk_prom = QCheckBox(_("Prominences: halo-free overlay"))
         self.chk_prom.setChecked(True)
         self.chk_prom.setToolTip(
-            "Mode Zones : de chaque pose courte, seuls les excès localisés\n"
-            "au-dessus de la ligne de base azimutale (= les protubérances,\n"
-            "sans le halo) sont extraits, puis UNION (max) des N époques :\n"
-            "toutes les protubérances apparaissent, aucun mélange de halos,\n"
-            "plus de trous ni de demi-trous.")
+            _("Zones mode: from each short exposure, only the localised excesses\n"
+              "above the azimuthal baseline (= the prominences,\n"
+              "without the halo) are extracted, then the N epochs are combined by\n"
+              "UNION (max): all prominences appear, no halo mixing,\n"
+              "no more holes or half-holes."))
         gz.addWidget(self.chk_prom, 2, 0, 1, 2)
-        gz.addWidget(QLabel("   …union des N courtes :"), 3, 0)
+        gz.addWidget(QLabel(_("   …union of N short ones:")), 3, 0)
         self.spn_promn = QSpinBox()
         self.spn_promn.setRange(1, 5); self.spn_promn.setValue(3)
         self.spn_promn.setToolTip(
-            "Nombre de poses courtes dont les protubérances sont superposées.\n"
-            "3 = couvre plusieurs époques (protubérances des deux bords).\n"
-            "L'union (max) n'érode rien, contrairement à une médiane.")
+            _("Number of short exposures whose prominences are overlaid.\n"
+              "3 = covers several epochs (prominences on both limbs).\n"
+              "The union (max) erodes nothing, unlike a median."))
         gz.addWidget(self.spn_promn, 3, 1)
-        gz.addWidget(QLabel("   …hauteur (× rayon Lune) :"), 4, 0)
+        gz.addWidget(QLabel(_("   …height (× Moon radius):")), 4, 0)
         self.spn_promh = QDoubleSpinBox()
         self.spn_promh.setRange(0.02, 1.00); self.spn_promh.setSingleStep(0.05)
         self.spn_promh.setDecimals(2); self.spn_promh.setValue(0.15)
         self.spn_promh.setToolTip(
-            "Hauteur de la bande au-dessus du limbe où les protubérances sont\n"
-            "cherchées, en fraction du rayon lunaire. 0,15 couvre largement les\n"
-            "protubérances réelles.\n"
-            "ATTENTION : au-delà de ~0,3 la bande capte les streamers de la\n"
-            "couronne (eux aussi des excès azimutaux) et rehausse toute la\n"
-            "couronne interne au lieu des seules protubérances.")
+            _("Height of the band above the limb where prominences are\n"
+              "searched for, as a fraction of the lunar radius. 0.15 comfortably covers\n"
+              "real prominences.\n"
+              "WARNING: beyond ~0.3 the band picks up the corona streamers\n"
+              "(also azimuthal excesses) and boosts the whole inner corona\n"
+              "instead of the prominences alone."))
         gz.addWidget(self.spn_promh, 4, 1)
-        self.chk_limb = QCheckBox("Limbe mono-pose (rarement utile)")
+        self.chk_limb = QCheckBox(_("Single-exposure limb (rarely useful)"))
         self.chk_limb.setChecked(False)
         self.chk_limb.setToolTip(
-            "Mode Zones : la bande du limbe est prise de la POSE LA PLUS COURTE\n"
-            "seule. C'est une zone à règle différente : sa frontière peut se\n"
-            "voir comme un cercle. Le masque lunaire continu rend cette option\n"
-            "inutile dans la plupart des cas — ne l'activez qu'en dernier recours.")
+            _("Zones mode: the limb band is taken from the SHORTEST EXPOSURE\n"
+              "only. It is a zone with a different rule: its boundary can\n"
+              "show up as a circle. The continuous lunar mask makes this option\n"
+              "unnecessary in most cases — enable it only as a last resort."))
         gz.addWidget(self.chk_limb, 5, 0, 1, 2)
-        g2.addWidget(QLabel("Coude hautes lumières :"), 4, 0)
+        g2.addWidget(QLabel(_("Highlight knee:")), 4, 0)
         self.spn_knee = QDoubleSpinBox()
         self.spn_knee.setRange(0.50, 1.0); self.spn_knee.setSingleStep(0.05)
         self.spn_knee.setDecimals(2); self.spn_knee.setValue(0.85)
         self.spn_knee.setToolTip(
-            "Sortie : linéaire pur en dessous du coude, compression douce\n"
-            "au-dessus (jamais d'écrêtage) → le cœur garde son modelé.\n"
-            "Plus bas = cœur plus protégé. 1,00 = écrêtage dur (ancien\n"
-            "comportement). Sans effet en mode Mertens.")
+            _("Output: purely linear below the knee, soft compression\n"
+              "above (never clipped) → the core keeps its modelling.\n"
+              "Lower = core more protected. 1.00 = hard clipping (old\n"
+              "behaviour). No effect in Mertens mode."))
         g2.addWidget(self.spn_knee, 4, 1)
         lv.addWidget(grp2)
         # les deux sous-réglages n'ont de sens que si la superposition est active
@@ -1378,41 +1366,41 @@ class FusionHDRWindow(QMainWindow):
             lambda on: (self.spn_promn.setEnabled(on), self.spn_promh.setEnabled(on)))
         lv.addWidget(self.grp_zone)
 
-        grp3 = QGroupBox("Options")
+        grp3 = QGroupBox(_("Options"))
         g3 = QGridLayout(grp3)
-        self.chk_bg = QCheckBox("Soustraire le fond (ciel profond)")
+        self.chk_bg = QCheckBox(_("Subtract the background (deep sky)"))
         g3.addWidget(self.chk_bg, 0, 0, 1, 2)
-        g3.addWidget(QLabel("Percentile fond :"), 1, 0)
+        g3.addWidget(QLabel(_("Background percentile:")), 1, 0)
         self.spn_bg = QDoubleSpinBox()
         self.spn_bg.setRange(0.0, 50.0); self.spn_bg.setValue(5.0); self.spn_bg.setDecimals(1)
         self.spn_bg.setEnabled(False)
         self.chk_bg.toggled.connect(self.spn_bg.setEnabled)
         g3.addWidget(self.spn_bg, 1, 1)
-        self.chk_norm = QCheckBox("Normaliser la sortie à [0,1]")
+        self.chk_norm = QCheckBox(_("Normalise the output to [0,1]"))
         self.chk_norm.setChecked(True)
         g3.addWidget(self.chk_norm, 2, 0, 1, 2)
-        self.chk_xcal = QCheckBox("Calibration croisée des poses (anti-bandes)")
+        self.chk_xcal = QCheckBox(_("Cross-calibrate the exposures (anti-banding)"))
         self.chk_xcal.setChecked(True)
         self.chk_xcal.setToolTip(
-            "Ajuste gain + offset de chaque pose sur la suivante plus longue\n"
-            "(régression robuste sur leurs pixels communs valides). Supprime\n"
-            "les marches concentriques aux transitions entre poses (EXIF\n"
-            "arrondis, non-linéarité près de la saturation, ciel variable).\n"
-            "Sans effet en mode Mertens.")
+            _("Fits the gain + offset of each exposure to the next longer one\n"
+              "(robust regression on their common valid pixels). Removes\n"
+              "the concentric steps at the transitions between exposures (rounded\n"
+              "EXIF, non-linearity near saturation, varying sky).\n"
+              "No effect in Mertens mode."))
         g3.addWidget(self.chk_xcal, 3, 0, 1, 2)
         lv.addWidget(grp3)
 
         lv.addStretch()
         scroll.setWidget(inner)
         ov.addWidget(scroll, 1)
-        self.btn_merge = QPushButton("▶  Fusionner")
+        self.btn_merge = QPushButton(_("▶  Merge"))
         self.btn_merge.setObjectName("BtnGo")
         self.btn_merge.clicked.connect(self._merge)
         ov.addWidget(self.btn_merge)
-        self.btn_abort = QPushButton("⏹  Arrêter"); self.btn_abort.setEnabled(False)
+        self.btn_abort = QPushButton(_("⏹  Stop")); self.btn_abort.setEnabled(False)
         self.btn_abort.clicked.connect(self._abort)
         ov.addWidget(self.btn_abort)
-        self.btn_save = QPushButton("Enregistrer + charger dans Siril")
+        self.btn_save = QPushButton(_("Save + load in Siril"))
         self.btn_save.setEnabled(False)
         self.btn_save.clicked.connect(self._save_load)
         ov.addWidget(self.btn_save)
@@ -1421,7 +1409,7 @@ class FusionHDRWindow(QMainWindow):
         # ── Panneau droit ────────────────────────────────────────────────────
         right = QWidget()
         rv = QVBoxLayout(right); rv.setContentsMargins(0, 0, 0, 0); rv.setSpacing(4)
-        grp_p = QGroupBox("Aperçu HDR (autostretch)")
+        grp_p = QGroupBox(_("HDR preview (autostretch)"))
         pv = QVBoxLayout(grp_p)
         self._scene = QGraphicsScene()
         self._view = ZoomView(self._scene)
@@ -1448,7 +1436,7 @@ class FusionHDRWindow(QMainWindow):
         self.table.setMinimumHeight(table_height_for(self.table, 5))
         self.table.setMaximumHeight(table_height_for(self.table, 12))
 
-        self.statusBar().showMessage("Ajouter les poses (déjà alignées) à fusionner.")
+        self.statusBar().showMessage(_("Add the (already aligned) exposures to merge."))
 
     @staticmethod
     def _set_primary(button, on):
@@ -1491,7 +1479,7 @@ class FusionHDRWindow(QMainWindow):
         name = getattr(seq, "seqname", None) if seq is not None else None
         if not name:
             if announce:
-                self._log("Aucune séquence Siril courante — utilisez « Ajouter ».")
+                self._log(_("No current Siril sequence — use “Add”."))
             return False
         try:
             files = sorted((str(p) for p in Path(os.getcwd()).iterdir()
@@ -1501,16 +1489,14 @@ class FusionHDRWindow(QMainWindow):
             files = []
         if not files:
             if announce:
-                self._log(f"Aucun FITS «{name}*» dans le dossier de Siril "
-                          "(séquence mono-fichier FITSEQ/SER ?).")
+                self._log(_("No FITS “{name}*” in Siril's folder (single-file FITSEQ/SER sequence?).").format(name=name))
             return False
         if auto and len(files) > AUTOLOAD_MAX:
-            self._log(f"Séquence Siril «{name}» : {len(files)} images — non chargée "
-                      f"d'office (plus de {AUTOLOAD_MAX}). « ⟳ Séquence Siril "
-                      "courante » pour la charger quand même.")
+            self._log(_("Siril sequence “{name}”: {v1} images — not loaded automatically (more than "
+                        "{AUTOLOAD_MAX}). “⟳ Current Siril sequence” to load it anyway.").format(name=name, v1=len(files), AUTOLOAD_MAX=AUTOLOAD_MAX))
             return False
         self._items.clear()
-        self._log(f"Séquence Siril «{name}» : {len(files)} image(s).")
+        self._log(_("Siril sequence “{name}”: {v1} image(s).").format(name=name, v1=len(files)))
         self._add_paths(files)
         return True
 
@@ -1520,7 +1506,7 @@ class FusionHDRWindow(QMainWindow):
         for k, p in enumerate(paths, start=1):
             # chaque pose est lue en entier (pour son maximum) : on garde
             # l'interface vivante pendant ce temps
-            self.statusBar().showMessage(f"Lecture {k}/{len(paths)} — {Path(p).name}")
+            self.statusBar().showMessage(_("Reading {k}/{v1} — {name}").format(k=k, v1=len(paths), name=Path(p).name))
             QApplication.processEvents()
             try:
                 data, hdr = load_fits(p)
@@ -1538,31 +1524,31 @@ class FusionHDRWindow(QMainWindow):
         if added:
             self._items.sort(key=lambda d: (d["exptime"], d["path"]))
             self._refresh_table()
-            self._log(f"+ {added} pose(s) ajoutée(s) ({len(self._items)} au total).")
+            self._log(_("+ {added} exposure(s) added ({v1} in total).").format(added=added, v1=len(self._items)))
         if stacked:
-            self._log(f"ℹ {len(stacked)} master(s) empilé(s) détecté(s) :")
+            self._log(_("ℹ {v0} stacked master(s) detected:").format(v0=len(stacked)))
             for nm, exp, n_st, lt in stacked:
                 lts = f", LIVETIME={lt:g}" if lt else ""
-                self._log(f"   {nm} : EXPTIME={exp:g}, {n_st} images empilées{lts}")
+                self._log(_("   {nm}: EXPTIME={exp:g}, {n_st} stacked images{lts}").format(nm=nm, exp=exp, n_st=n_st, lts=lts))
             # Siril additionne les temps de pose (cf. -nosum) alors que med/rej
             # produit une MOYENNE : le temps à utiliser ici est la pose UNITAIRE.
             susp = [s for s in stacked if s[3] and abs(s[1] - s[3]) < 1e-9 and s[2] > 1]
             if susp:
-                self._log("⚠ EXPTIME = LIVETIME sur ces masters : c'est le temps de pose "
-                          "CUMULÉ. Or un empilement med/rej donne une MOYENNE — saisissez "
-                          "la pose UNITAIRE (EXPTIME ÷ nombre d'images), sinon les masters "
-                          "seront décalés entre eux et les bandes reviendront.")
+                self._log(_("⚠ EXPTIME = LIVETIME on these masters: it is the CUMULATIVE exposure time. A "
+                            "med/rej stack gives an AVERAGE — enter the UNIT exposure (EXPTIME ÷ number of "
+                            "images), otherwise the masters will be offset from one another and the bands will "
+                            "come back."))
 
     def _add_files(self):
-        files, _ = QFileDialog.getOpenFileNames(
-            self, "Ajouter des poses", self._last_dir,
-            "FITS (*.fit *.fits *.fts *.FIT *.FITS *.FTS)")
+        files, __ = QFileDialog.getOpenFileNames(
+            self, _("Add exposures"), self._last_dir,
+            _("FITS (*.fit *.fits *.fts *.FIT *.FITS *.FTS)"))
         if files:
             self._last_dir = str(Path(files[0]).parent)
             self._add_paths(files)
 
     def _add_folder(self):
-        d = QFileDialog.getExistingDirectory(self, "Dossier de poses", self._last_dir)
+        d = QFileDialog.getExistingDirectory(self, _("Exposures folder"), self._last_dir)
         if not d:
             return
         self._last_dir = d
@@ -1571,13 +1557,13 @@ class FusionHDRWindow(QMainWindow):
         if files:
             self._add_paths(sorted(files))
         else:
-            self._log("Aucun FITS dans ce dossier.")
+            self._log(_("No FITS in this folder."))
 
     def _add_sequence(self):
         """Charge toutes les images d'une séquence Siril (.seq) : lit le nom de
         base puis ajoute les FITS individuels correspondants (ex. aligned_.seq)."""
-        f, _ = QFileDialog.getOpenFileName(self, "Séquence Siril", self._last_dir,
-                                           "Séquence Siril (*.seq)")
+        f, __ = QFileDialog.getOpenFileName(self, _("Siril sequence"), self._last_dir,
+                                           _("Siril sequence (*.seq)"))
         if not f:
             return
         self._last_dir = str(Path(f).parent)
@@ -1589,16 +1575,16 @@ class FusionHDRWindow(QMainWindow):
                     if m:
                         seqname = m.group(1); break
         except Exception as e:
-            self._log(f"✗ Lecture .seq : {e}"); return
+            self._log(_("✗ Reading .seq: {e}").format(e=e)); return
         if not seqname:
-            self._log("Nom de séquence introuvable dans le .seq."); return
+            self._log(_("Sequence name not found in the .seq.")); return
         files = sorted(str(p) for p in Path(f).parent.iterdir()
                        if p.is_file() and p.suffix.lower() in FITS_EXT
                        and p.stem.startswith(seqname))
         if files:
             self._add_paths(files)
         else:
-            self._log(f"Aucun FITS «{seqname}*» (séquence mono-fichier FITSEQ/SER ?).")
+            self._log(_("No FITS “{seqname}*” (single-file FITSEQ/SER sequence?).").format(seqname=seqname))
 
     def _remove_sel(self):
         rows = sorted({i.row() for i in self.table.selectedIndexes()}, reverse=True)
@@ -1643,21 +1629,21 @@ class FusionHDRWindow(QMainWindow):
             self.table.blockSignals(True)
             item.setText(f"{old:.6g}" if old else "")
             self.table.blockSignals(False)
-            self._log(f"⚠ « {raw} » n'est pas un temps de pose valide — valeur "
-                      f"inchangée ({old:.6g} s). Formats acceptés : 0.004 · 0,004 · 1/250 · 2s")
+            self._log(_("⚠ “{raw}” is not a valid exposure time — value unchanged ({old:.6g} s). Accepted "
+                        "formats: 0.004 · 0,004 · 1/250 · 2s").format(raw=raw, old=old))
             return
         self._items[r]["exptime"] = val
         self.table.blockSignals(True)
         item.setText(f"{val:.6g}")
         self.table.blockSignals(False)
-        self._log(f"Pose {Path(self._items[r]['path']).name} : {val:.6g} s")
+        self._log(_("Exposure {name}: {val:.6g} s").format(name=Path(self._items[r]['path']).name, val=val))
 
     # =========================================================================
     #  Estimation des expositions par recouvrement
     # =========================================================================
     def _estimate_exposures(self):
         if len(self._items) < 2:
-            self._log("Ajouter au moins deux poses.")
+            self._log(_("Add at least two exposures."))
             return
         try:
             fs = self._full_scale()
@@ -1665,7 +1651,7 @@ class FusionHDRWindow(QMainWindow):
             # Référence = pose médiane (par datamax) ; échelle ref = 1
             order = sorted(range(len(self._items)), key=lambda i: self._items[i]["datamax"])
             ref_idx = order[len(order) // 2]
-            ref, _ = load_fits(self._items[ref_idx]["path"])
+            ref, __ = load_fits(self._items[ref_idx]["path"])
             ref_l = max_chan(ref)
             st = max(1, ref_l.size // 300_000)
             ref_s = ref_l.flatten()[::st]
@@ -1673,7 +1659,7 @@ class FusionHDRWindow(QMainWindow):
                 if i == ref_idx:
                     it["exptime"] = 1.0
                     continue
-                data, _ = load_fits(it["path"])
+                data, __ = load_fits(it["path"])
                 cur_s = max_chan(data).flatten()[::st]
                 m = (ref_s > 0.02 * fs) & (ref_s < sat) & (cur_s < sat)
                 if m.sum() < 50:
@@ -1683,9 +1669,9 @@ class FusionHDRWindow(QMainWindow):
                 it["exptime"] = max(k, 1e-6)   # cur ≈ k·ref  →  expo relative = k
             self._items.sort(key=lambda d: (d["exptime"], d["path"]))
             self._refresh_table()
-            self._log("✓ Expositions estimées (relatives, réf. = 1).")
+            self._log(_("✓ Exposures estimated (relative, ref. = 1)."))
         except Exception as e:
-            self._log(f"✗ Estimation : {e}")
+            self._log(_("✗ Estimation: {e}").format(e=e))
 
     # =========================================================================
     #  Fusion
@@ -1700,19 +1686,19 @@ class FusionHDRWindow(QMainWindow):
 
     def _merge(self):
         if len(self._items) < 2:
-            self._log("Ajouter au moins deux poses.")
+            self._log(_("Add at least two exposures."))
             return
         is_mertens = self.cmb_mode.currentIndex() == 2
         # Mertens est basé sur le contenu (bonne exposition) → pas besoin des
         # temps de pose ; les modes radiométriques, eux, en ont besoin.
         if not is_mertens and any(it["exptime"] <= 0 for it in self._items):
-            self._log("⚠ Expositions manquantes — saisir les temps de pose ou "
-                      "cliquer « Estimer les expositions » (inutile en mode Mertens).")
+            self._log(_("⚠ Missing exposures — enter the exposure times or click “Estimate exposures” (not "
+                        "needed in Mertens mode)."))
             return
         shapes = {it["shape"] for it in self._items}
         if len(shapes) > 1:
-            self._log(f"⚠ Dimensions hétérogènes : {shapes}. Les poses doivent "
-                      "être recalées au même cadrage.")
+            self._log(_("⚠ Heterogeneous dimensions: {shapes}. The exposures must be registered to the same "
+                        "framing.").format(shapes=shapes))
             return
         params = {
             "items":    [(it["path"], it["exptime"]) for it in self._items],
@@ -1739,8 +1725,7 @@ class FusionHDRWindow(QMainWindow):
         self._set_primary(self.btn_save, False)
         self.btn_abort.setEnabled(True)
         self.prog.setValue(0)
-        self._log(f"━━ Fusion ({self.cmb_mode.currentText()}, "
-                  f"échelle {params['fs']:.4g}) sur {len(self._items)} poses")
+        self._log(_("━━ Merge ({v0}, scale {fs:.4g}) on {v2} exposures").format(v0=self.cmb_mode.currentText(), fs=params['fs'], v2=len(self._items)))
         self._worker = HDRWorker(params)
         self._worker.progress.connect(lambda p, m: (self.prog.setValue(p), self._log(m)))
         self._worker.done.connect(self._on_done)
@@ -1754,13 +1739,13 @@ class FusionHDRWindow(QMainWindow):
         if self._worker and self._worker.isRunning():
             self._worker.abort()
             self.btn_abort.setEnabled(False)
-            self._log("⏹ Arrêt demandé — fin de la pose en cours…")
+            self._log(_("⏹ Stop requested — finishing the current exposure…"))
 
     def _on_worker_finished(self):
         self.btn_merge.setEnabled(True)
         self.btn_abort.setEnabled(False)
         if self._worker is not None and getattr(self._worker, "_abort", False):
-            self._log("⏹ Fusion interrompue.")
+            self._log(_("⏹ Merge interrupted."))
 
     def _on_done(self, result, out_exptime=None):
         self._result = result
@@ -1777,9 +1762,9 @@ class FusionHDRWindow(QMainWindow):
         self._scene.setSceneRect(0, 0, pm.width(), pm.height())
         QTimer.singleShot(50, lambda: self._view.fitInView(
             self._scene.sceneRect(), Qt.AspectRatioMode.KeepAspectRatio))
-        kind = "couleur" if result.ndim == 3 else "monochrome"
-        self._log(f"✓ HDR {pm.width()}×{pm.height()} px ({kind}). Prêt à enregistrer.")
-        self.statusBar().showMessage("Fusion terminée.")
+        kind = _("colour") if result.ndim == 3 else "monochrome"
+        self._log(_("✓ HDR {v0}×{v1} px ({kind}). Ready to save.").format(v0=pm.width(), v1=pm.height(), kind=kind))
+        self.statusBar().showMessage(_("Merge finished."))
 
     def _save_load(self):
         if self._result is None:
@@ -1788,27 +1773,24 @@ class FusionHDRWindow(QMainWindow):
         # courant de Siril), et NON le dernier dossier des poses d'entrée — sinon
         # le HDR atterrit ailleurs et on recharge le mauvais fichier dans Corona.
         default = str(Path(os.getcwd()) / "hdr_merge.fit")
-        f, _ = QFileDialog.getSaveFileName(self, "Enregistrer le HDR", default,
-                                           "FITS (*.fit *.fits)")
+        f, __ = QFileDialog.getSaveFileName(self, _("Save the HDR"), default,
+                                           _("FITS (*.fit *.fits)"))
         if not f:
             return
         try:
             moon = moon_from_items([it["path"] for it in self._items],
                                    self._result.shape)
             save_fits(self._result, f, exptime=self._result_exptime,
-                      note='FusionHDR : combinaison a vitesse unique'
+                      note=_("FusionHDR: single-speed combination")
                            if self._result_exptime else None,
                       moon=moon)
-            self._log(f"✓ Enregistré : {f}")
+            self._log(_("✓ Saved: {f}").format(f=f))
             if moon:
-                self._log(f"   Cercle lunaire transmis à l'en-tête : "
-                          f"({moon[0]:.0f}, {moon[1]:.0f}) r={moon[2]:.0f} px — "
-                          f"Corona et EclipseHDR-5-Composite le reprendront sans "
-                          f"redétection.")
+                self._log(_("   Lunar circle written to the header: ({v0:.0f}, {v1:.0f}) r={v2:.0f} px — Corona "
+                            "and EclipseHDR-5-Composite will reuse it without re-detection.").format(v0=moon[0], v1=moon[1], v2=moon[2]))
             else:
-                self._log("   ⚠ Aucun cercle lunaire dans l'en-tête des poses "
-                          "(ou poses en désaccord) : Corona devra le détecter. "
-                          "Réalignez avec Align ☾ pour l'obtenir.")
+                self._log(_("   ⚠ No lunar circle in the exposures' header (or exposures disagree): Corona will "
+                            "have to detect it. Realign with Align ☾ to get it."))
             stem = str(Path(f).with_suffix(""))
             try:
                 # Siril en 16 bits requantifierait le HDR au chargement → la
@@ -1816,15 +1798,14 @@ class FusionHDRWindow(QMainWindow):
                 # ~65 niveaux = postérisation. On force le 32 bits d'abord.
                 try:
                     self.siril.cmd("set32bits")
-                    self._log("→ set32bits : Siril passé en 32 bits "
-                              "(revenir avec set16bits si besoin).")
+                    self._log(_("→ set32bits: Siril switched to 32 bits (go back with set16bits if needed)."))
                 except Exception:
                     pass
                 self.siril.cmd(f'load "{stem}"')   # guillemets : chemins avec espaces
-                self.siril.log(f"FusionHDR — résultat chargé : {Path(f).name}")
-                self._log("✓ Chargé dans Siril.")
+                self.siril.log(_("FusionHDR — result loaded: {name}").format(name=Path(f).name))
+                self._log(_("✓ Loaded in Siril."))
             except Exception:
-                self._log("✓ Enregistré (chargez-le manuellement dans Siril).")
+                self._log(_("✓ Saved (load it manually in Siril)."))
         except Exception as e:
             self._log(f"✗ {e}")
 
@@ -1846,6 +1827,352 @@ class FusionHDRWindow(QMainWindow):
 
 
 # ── Entry point ───────────────────────────────────────────────────────────────
+# ═══════════════════════════════════════════════════════════════════════════
+#  Internationalisation / Internationalization
+#
+#  English is the default language. French is built in (_FR below). Any other
+#  language is read from a "<this script's name>.<lang>.json" file placed next
+#  to the script: a {"English text": "translation"} map (see
+#  tools/i18n_template.py to generate a template). The language is the one of
+#  Siril (Preferences → General → Language); the environment variable
+#  ECLIPSEHDR_LANG (e.g. "fr", "de", "pt_BR") overrides it. A missing entry
+#  or file simply leaves the English text.
+# ═══════════════════════════════════════════════════════════════════════════
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+_FR = {
+    "⚠ Calibration: insufficient overlap {name} ↔ {name2} — skipped.":
+        "⚠ Calibration : recouvrement insuffisant {name} ↔ {name2} — ignorée.",
+    "⚠ Cross-calibration DISABLED: median discrepancy of ×{gmed:.2f} per step between neighbouring exposures. This is not a residual — your exposure times are wrong (ratio ~×{gmed2:.1f} per step). Enter the true EXIF values in the “Exp (s)” column instead of estimating them.":
+        "⚠ Calibration croisée DÉSACTIVÉE : écart médian de ×{gmed:.2f} par cran entre poses voisines. Ce n'est pas un résidu — vos temps de pose sont faux (rapport ~×{gmed2:.1f} par cran). Saisissez les vraies valeurs EXIF dans la colonne « Expo (s) » plutôt que de les estimer.",
+    "Calibration {nm_s} ↔ {nm_l}: gain {v2:.4f}, offset {v3:.3g}":
+        "Calibration {nm_s} ↔ {nm_l} : gain {v2:.4f}, offset {v3:.3g}",
+    "Add at least two exposures.":
+        "Ajouter au moins deux poses.",
+    "⚠ 8/16-bit integer exposures detected. If these are masters, redo their stacking in 32 bits (stack -32b option) — otherwise the residual posterisation will persist despite the 32-bit merge. (16-bit sub-exposures from “convert” are normal: Siril writes them that way.)":
+        "⚠ Poses en entiers 8/16 bits détectées. Si ce sont des masters, refaites leur empilement en 32 bits (option -32b de stack) — sinon la postérisation résiduelle persistera malgré la fusion 32 bits. (Des sous-poses 16 bits sorties de « convert » sont normales : Siril les écrit ainsi.)",
+    "Cross-calibrating the exposures (anti-banding)…":
+        "Calibration croisée des poses (anti-bandes)…",
+    "Base: {name}":
+        "Base : {name}",
+    "Different dimensions: {name}":
+        "Dimensions différentes : {name}",
+    "weights {v0}/{n}":
+        "poids {v0}/{n}",
+    "merging {v0}/{n}":
+        "fusion {v0}/{n}",
+    "Moon {k}/{n}: ":
+        "Lune {k}/{n} : ",
+    "not detected (exposure kept, median circle applied)":
+        "non détectée (pose conservée, cercle médian appliqué)",
+    "Moon: median circle ({cx_m:.0f},{cy_m:.0f}) r={r_m:.0f}px applied to {n_fill} exposure(s) for the prominences only (lunar mask unchanged).":
+        "Lune : cercle médian ({cx_m:.0f},{cy_m:.0f}) r={r_m:.0f}px appliqué à {n_fill} pose(s) pour les protubérances seulement (masque lunaire inchangé).",
+    "⚠ Moon detected on no exposure: lunar mask disabled.":
+        "⚠ Lune détectée sur aucune pose : masque lunaire désactivé.",
+    "Single-exposure limb: {v0} px band taken from the shortest exposure.":
+        "Limbe mono-pose : bande de {v0} px prise de la pose la plus courte.",
+    "⚠ Prominences: lunar circle not detected on {name} — exposure ignored for the union.":
+        "⚠ Protubérances : cercle lunaire non détecté sur {name} — pose ignorée pour l'union.",
+    "{k}/{n}  —  {name}  [saturated area {pc_sat:.1f} % + margin {margin:.0f}px]":
+        "{k}/{n}  —  {name}  [zone saturée {pc_sat:.1f} % + marge {margin:.0f}px]",
+    "Saturated everywhere: {n_px} px on the lower bound (shortest exposure).":
+        "Zones saturées partout : {n_px} px sur la borne inférieure (pose la plus courte).",
+    "Prominences: union of {prom_n} short exposure(s), {n_boost} px added (no halo).":
+        "Protubérances : union de {prom_n} pose(s) courte(s), {n_boost} px ajoutés (sans halo).",
+    "All exposures at {uniform_t:g} s: radiometric scale preserved, EXPTIME={out_exptime:.6g} s written to the header.":
+        "Poses toutes à {uniform_t:g} s : échelle radiométrique conservée, EXPTIME={out_exptime:.6g} s écrit dans l'en-tête.",
+    "⚠ The exposure time is 1 — if it comes from “Estimate exposures” it is a RELATIVE value, unusable for the final merge. Enter the true shutter speed.":
+        "⚠ Le temps de pose vaut 1 — s'il vient de « Estimer les expositions » c'est une valeur RELATIVE, inutilisable pour la fusion finale. Saisissez la vraie vitesse.",
+    "Merge finished.":
+        "Fusion terminée.",
+    "Fit image to window":
+        "Ajuster l'image à la fenêtre",
+    "Actual size: one image pixel = one screen pixel":
+        "Taille réelle : un pixel image = un pixel écran",
+    "Zoom in":
+        "Zoom avant",
+    "Zoom out":
+        "Zoom arrière",
+    "EclipseHDR 3 · FusionHDR — unsaturated zones — v{VERSION}":
+        "EclipseHDR 3 · FusionHDR — zones non saturées — v{VERSION}",
+    "Exposures (already aligned, linear)":
+        "Poses (déjà alignées, linéaires)",
+    "File":
+        "Fichier",
+    "Exp (s)":
+        "Expo (s)",
+    "⟳ Current Siril sequence":
+        "⟳ Séquence Siril courante",
+    "Loads the images of the sequence currently open in Siril (done automatically at launch).":
+        "Charge les images de la séquence actuellement ouverte dans Siril (fait automatiquement au lancement).",
+    "Add:":
+        "Ajouter :",
+    "Sequence":
+        "Séquence",
+    "Folder":
+        "Dossier",
+    "Remove:":
+        "Retirer :",
+    "Selection":
+        "La sélection",
+    "All":
+        "Tout",
+    "Estimate exposures (overlap)":
+        "Estimer les expositions (recouvrement)",
+    "Computes relative exposure ratios from the common\nunsaturated pixels — useful if the exposure times are\nunknown or identical.":
+        "Calcule des rapports d'exposition relatifs à partir des\npixels non saturés communs — utile si les temps de pose\nsont inconnus ou identiques.",
+    "Merge":
+        "Fusion",
+    "Mode:":
+        "Mode :",
+    "Threshold replacement":
+        "Remplacement par seuil",
+    "Weighted blend (SNR)":
+        "Mélange pondéré (SNR)",
+    "Exposure fusion (Mertens)":
+        "Fusion d'expositions (Mertens)",
+    "Minimum variance (MLE)":
+        "Variance minimale (MLE)",
+    "Unsaturated zones (spatial)":
+        "Zones non saturées (spatial)",
+    "Unsaturated zones: hard saturation mask per exposure, extended\nby a margin (saturation contaminates its neighbourhood), SPATIAL\nfade over the distance to the mask → hand-over between exposures\nwithin the fully linear zone, no step along the isophotes. MLE\nweighting among the valid exposures.":
+        "Zones non saturées : masque dur de saturation par pose, étendu\nd'une marge (la saturation contamine son voisinage), fondu SPATIAL\nsur la distance au masque → relais entre poses en pleine zone\nlinéaire, pas de marche le long des isophotes. Pondération MLE\nparmi les poses valides.",
+    "Full scale:":
+        "Pleine échelle :",
+    "Auto (max of exposures)":
+        "Auto (max des poses)",
+    "1.0 (normalised)":
+        "1.0 (normalisé)",
+    "Saturation threshold:":
+        "Seuil saturation :",
+    "Transition (× scale):":
+        "Transition (× éch.) :",
+    "Unsaturated zones":
+        "Zones non saturées",
+    "Saturated-zone margin (px):":
+        "Marge zone saturée (px) :",
+    "Zones mode: extended exclusion of N px around each saturated zone (smear, halo, non-linearity).":
+        "Mode Zones : exclusion étendue de N px autour de chaque zone saturée (bavure, halo, non-linéarité).",
+    "Spatial fade (px):":
+        "Fondu spatial (px) :",
+    "Zones mode: weight ramp over the distance to the mask (0 at the edge of the margin → 1 at N px).":
+        "Mode Zones : rampe de poids sur la distance au masque (0 au bord de la marge → 1 à N px).",
+    "Prominences: halo-free overlay":
+        "Protubérances : superposition sans halo",
+    "Zones mode: from each short exposure, only the localised excesses\nabove the azimuthal baseline (= the prominences,\nwithout the halo) are extracted, then the N epochs are combined by\nUNION (max): all prominences appear, no halo mixing,\nno more holes or half-holes.":
+        "Mode Zones : de chaque pose courte, seuls les excès localisés\nau-dessus de la ligne de base azimutale (= les protubérances,\nsans le halo) sont extraits, puis UNION (max) des N époques :\ntoutes les protubérances apparaissent, aucun mélange de halos,\nplus de trous ni de demi-trous.",
+    "   …union of N short ones:":
+        "   …union des N courtes :",
+    "Number of short exposures whose prominences are overlaid.\n3 = covers several epochs (prominences on both limbs).\nThe union (max) erodes nothing, unlike a median.":
+        "Nombre de poses courtes dont les protubérances sont superposées.\n3 = couvre plusieurs époques (protubérances des deux bords).\nL'union (max) n'érode rien, contrairement à une médiane.",
+    "   …height (× Moon radius):":
+        "   …hauteur (× rayon Lune) :",
+    "Height of the band above the limb where prominences are\nsearched for, as a fraction of the lunar radius. 0.15 comfortably covers\nreal prominences.\nWARNING: beyond ~0.3 the band picks up the corona streamers\n(also azimuthal excesses) and boosts the whole inner corona\ninstead of the prominences alone.":
+        "Hauteur de la bande au-dessus du limbe où les protubérances sont\ncherchées, en fraction du rayon lunaire. 0,15 couvre largement les\nprotubérances réelles.\nATTENTION : au-delà de ~0,3 la bande capte les streamers de la\ncouronne (eux aussi des excès azimutaux) et rehausse toute la\ncouronne interne au lieu des seules protubérances.",
+    "Single-exposure limb (rarely useful)":
+        "Limbe mono-pose (rarement utile)",
+    "Zones mode: the limb band is taken from the SHORTEST EXPOSURE\nonly. It is a zone with a different rule: its boundary can\nshow up as a circle. The continuous lunar mask makes this option\nunnecessary in most cases — enable it only as a last resort.":
+        "Mode Zones : la bande du limbe est prise de la POSE LA PLUS COURTE\nseule. C'est une zone à règle différente : sa frontière peut se\nvoir comme un cercle. Le masque lunaire continu rend cette option\ninutile dans la plupart des cas — ne l'activez qu'en dernier recours.",
+    "Highlight knee:":
+        "Coude hautes lumières :",
+    "Output: purely linear below the knee, soft compression\nabove (never clipped) → the core keeps its modelling.\nLower = core more protected. 1.00 = hard clipping (old\nbehaviour). No effect in Mertens mode.":
+        "Sortie : linéaire pur en dessous du coude, compression douce\nau-dessus (jamais d'écrêtage) → le cœur garde son modelé.\nPlus bas = cœur plus protégé. 1,00 = écrêtage dur (ancien\ncomportement). Sans effet en mode Mertens.",
+    "Subtract the background (deep sky)":
+        "Soustraire le fond (ciel profond)",
+    "Background percentile:":
+        "Percentile fond :",
+    "Normalise the output to [0,1]":
+        "Normaliser la sortie à [0,1]",
+    "Cross-calibrate the exposures (anti-banding)":
+        "Calibration croisée des poses (anti-bandes)",
+    "Fits the gain + offset of each exposure to the next longer one\n(robust regression on their common valid pixels). Removes\nthe concentric steps at the transitions between exposures (rounded\nEXIF, non-linearity near saturation, varying sky).\nNo effect in Mertens mode.":
+        "Ajuste gain + offset de chaque pose sur la suivante plus longue\n(régression robuste sur leurs pixels communs valides). Supprime\nles marches concentriques aux transitions entre poses (EXIF\narrondis, non-linéarité près de la saturation, ciel variable).\nSans effet en mode Mertens.",
+    "▶  Merge":
+        "▶  Fusionner",
+    "⏹  Stop":
+        "⏹  Arrêter",
+    "Save + load in Siril":
+        "Enregistrer + charger dans Siril",
+    "HDR preview (autostretch)":
+        "Aperçu HDR (autostretch)",
+    "Add the (already aligned) exposures to merge.":
+        "Ajouter les poses (déjà alignées) à fusionner.",
+    "No current Siril sequence — use “Add”.":
+        "Aucune séquence Siril courante — utilisez « Ajouter ».",
+    "No FITS “{name}*” in Siril's folder (single-file FITSEQ/SER sequence?).":
+        "Aucun FITS «{name}*» dans le dossier de Siril (séquence mono-fichier FITSEQ/SER ?).",
+    "Siril sequence “{name}”: {v1} images — not loaded automatically (more than {AUTOLOAD_MAX}). “⟳ Current Siril sequence” to load it anyway.":
+        "Séquence Siril «{name}» : {v1} images — non chargée d'office (plus de {AUTOLOAD_MAX}). « ⟳ Séquence Siril courante » pour la charger quand même.",
+    "Siril sequence “{name}”: {v1} image(s).":
+        "Séquence Siril «{name}» : {v1} image(s).",
+    "Reading {k}/{v1} — {name}":
+        "Lecture {k}/{v1} — {name}",
+    "+ {added} exposure(s) added ({v1} in total).":
+        "+ {added} pose(s) ajoutée(s) ({v1} au total).",
+    "ℹ {v0} stacked master(s) detected:":
+        "ℹ {v0} master(s) empilé(s) détecté(s) :",
+    "   {nm}: EXPTIME={exp:g}, {n_st} stacked images{lts}":
+        "   {nm} : EXPTIME={exp:g}, {n_st} images empilées{lts}",
+    "⚠ EXPTIME = LIVETIME on these masters: it is the CUMULATIVE exposure time. A med/rej stack gives an AVERAGE — enter the UNIT exposure (EXPTIME ÷ number of images), otherwise the masters will be offset from one another and the bands will come back.":
+        "⚠ EXPTIME = LIVETIME sur ces masters : c'est le temps de pose CUMULÉ. Or un empilement med/rej donne une MOYENNE — saisissez la pose UNITAIRE (EXPTIME ÷ nombre d'images), sinon les masters seront décalés entre eux et les bandes reviendront.",
+    "Add exposures":
+        "Ajouter des poses",
+    "Exposures folder":
+        "Dossier de poses",
+    "No FITS in this folder.":
+        "Aucun FITS dans ce dossier.",
+    "Siril sequence":
+        "Séquence Siril",
+    "Siril sequence (*.seq)":
+        "Séquence Siril (*.seq)",
+    "✗ Reading .seq: {e}":
+        "✗ Lecture .seq : {e}",
+    "Sequence name not found in the .seq.":
+        "Nom de séquence introuvable dans le .seq.",
+    "No FITS “{seqname}*” (single-file FITSEQ/SER sequence?).":
+        "Aucun FITS «{seqname}*» (séquence mono-fichier FITSEQ/SER ?).",
+    "⚠ “{raw}” is not a valid exposure time — value unchanged ({old:.6g} s). Accepted formats: 0.004 · 0,004 · 1/250 · 2s":
+        "⚠ « {raw} » n'est pas un temps de pose valide — valeur inchangée ({old:.6g} s). Formats acceptés : 0.004 · 0,004 · 1/250 · 2s",
+    "Exposure {name}: {val:.6g} s":
+        "Pose {name} : {val:.6g} s",
+    "✓ Exposures estimated (relative, ref. = 1).":
+        "✓ Expositions estimées (relatives, réf. = 1).",
+    "✗ Estimation: {e}":
+        "✗ Estimation : {e}",
+    "⚠ Missing exposures — enter the exposure times or click “Estimate exposures” (not needed in Mertens mode).":
+        "⚠ Expositions manquantes — saisir les temps de pose ou cliquer « Estimer les expositions » (inutile en mode Mertens).",
+    "⚠ Heterogeneous dimensions: {shapes}. The exposures must be registered to the same framing.":
+        "⚠ Dimensions hétérogènes : {shapes}. Les poses doivent être recalées au même cadrage.",
+    "━━ Merge ({v0}, scale {fs:.4g}) on {v2} exposures":
+        "━━ Fusion ({v0}, échelle {fs:.4g}) sur {v2} poses",
+    "⏹ Stop requested — finishing the current exposure…":
+        "⏹ Arrêt demandé — fin de la pose en cours…",
+    "⏹ Merge interrupted.":
+        "⏹ Fusion interrompue.",
+    "colour":
+        "couleur",
+    "✓ HDR {v0}×{v1} px ({kind}). Ready to save.":
+        "✓ HDR {v0}×{v1} px ({kind}). Prêt à enregistrer.",
+    "Save the HDR":
+        "Enregistrer le HDR",
+    "FusionHDR: single-speed combination":
+        "FusionHDR : combinaison a vitesse unique",
+    "✓ Saved: {f}":
+        "✓ Enregistré : {f}",
+    "   Lunar circle written to the header: ({v0:.0f}, {v1:.0f}) r={v2:.0f} px — Corona and EclipseHDR-5-Composite will reuse it without re-detection.":
+        "   Cercle lunaire transmis à l'en-tête : ({v0:.0f}, {v1:.0f}) r={v2:.0f} px — Corona et EclipseHDR-5-Composite le reprendront sans redétection.",
+    "   ⚠ No lunar circle in the exposures' header (or exposures disagree): Corona will have to detect it. Realign with Align ☾ to get it.":
+        "   ⚠ Aucun cercle lunaire dans l'en-tête des poses (ou poses en désaccord) : Corona devra le détecter. Réalignez avec Align ☾ pour l'obtenir.",
+    "→ set32bits: Siril switched to 32 bits (go back with set16bits if needed).":
+        "→ set32bits : Siril passé en 32 bits (revenir avec set16bits si besoin).",
+    "FusionHDR — result loaded: {name}":
+        "FusionHDR — résultat chargé : {name}",
+    "✓ Loaded in Siril.":
+        "✓ Chargé dans Siril.",
+    "✓ Saved (load it manually in Siril).":
+        "✓ Enregistré (chargez-le manuellement dans Siril).",
+}
+
+_CATALOG = {}
+_LANG = "en"
+
+
+def _(text):
+    """Translate a UI text (English source text → current language)."""
+    return _CATALOG.get(text, text)
+
+
+def _placeholders(text):
+    import string
+    try:
+        return sorted({f[1] for f in string.Formatter().parse(text) if f[1] is not None})
+    except ValueError:
+        return None
+
+
+def _system_language():
+    """Language of the operating system (used when Siril is set to 'system')."""
+    import locale
+    try:
+        code = (locale.getlocale()[0] or "")
+    except Exception:
+        code = ""
+    if not code:
+        code = os.environ.get("LC_ALL") or os.environ.get("LANG") or ""
+    if not code and sys.platform == "darwin":
+        try:
+            code = subprocess.run(["defaults", "read", "-g", "AppleLocale"],
+                                  capture_output=True, text=True, timeout=3).stdout.strip()
+        except Exception:
+            code = ""
+    if not code and sys.platform.startswith("win"):
+        try:
+            import ctypes
+            code = locale.windows_locale.get(
+                ctypes.windll.kernel32.GetUserDefaultUILanguage(), "")
+        except Exception:
+            code = ""
+    return code
+
+
+def _detect_language(siril=None):
+    """Language code: ECLIPSEHDR_LANG > Siril (core.lang) > system. Lower case, 'fr' or 'pt_br'."""
+    lang = os.environ.get("ECLIPSEHDR_LANG", "").strip()
+    if not lang and siril is not None:
+        try:
+            lang = str(siril.get_siril_config("core", "lang") or "").strip()
+        except Exception:
+            lang = ""
+        if not lang:                     # secours : lire le fichier de configuration de Siril
+            try:
+                import configparser
+                cfgdir = Path(siril.get_siril_configdir())
+                inis = sorted(cfgdir.glob("config*.ini"), key=lambda p: p.stat().st_mtime, reverse=True)
+                if inis:
+                    cp = configparser.ConfigParser(interpolation=None)
+                    cp.read(inis[0], encoding="utf-8")
+                    lang = cp.get("core", "lang", fallback="").strip()
+            except Exception:
+                lang = ""
+    if not lang:
+        lang = _system_language()
+    return lang.replace("-", "_").split(".")[0].split("@")[0].lower()
+
+
+def set_language(siril=None, lang=None):
+    """Select the UI language. Returns the code actually used ('en' if none)."""
+    global _CATALOG, _LANG
+    _CATALOG, _LANG = {}, "en"
+    code = (lang or _detect_language(siril) or "en").replace("-", "_").lower()
+    candidates = [code] + ([code.split("_")[0]] if "_" in code else [])
+    here = Path(__file__).resolve()
+    files = {}
+    for f in here.parent.glob(here.stem + ".*.json"):
+        files[f.name[len(here.stem) + 1:-5].replace("-", "_").lower()] = f
+    for cand in candidates:
+        if cand in ("en", ""):
+            return _LANG
+        cat = dict(_FR) if cand == "fr" else {}
+        if cand in files:
+            try:
+                data = json.loads(files[cand].read_text(encoding="utf-8"))
+                for k, v in data.items():
+                    if isinstance(v, str) and v and _placeholders(k) == _placeholders(v):
+                        cat[k] = v
+                    elif isinstance(v, str) and v:
+                        print(f"[i18n] {files[cand].name}: placeholders differ, entry ignored: {k[:50]!r}")
+            except Exception as e:
+                print(f"[i18n] {files[cand].name}: {e}")
+        if cat:
+            _CATALOG, _LANG = cat, cand
+            return _LANG
+    return _LANG
+
+
 def main():
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
@@ -1853,7 +2180,8 @@ def main():
     try:
         siril.connect()
     except Exception as e:
-        print(f"Avertissement : connexion Siril impossible ({e}).")
+        print(f"Warning: cannot connect to Siril ({e}).")
+    set_language(siril)
     win = FusionHDRWindow(siril)
     win.show()
     app.exec()

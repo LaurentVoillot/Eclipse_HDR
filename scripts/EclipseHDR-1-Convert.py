@@ -88,7 +88,7 @@ from fractions import Fraction
 try:
     import sirilpy as s
 except ImportError:
-    print("Erreur : module sirilpy introuvable.")
+    print("Error: sirilpy module not found.")
     sys.exit(1)
 
 s.ensure_installed("exifread", "PyQt6")
@@ -322,9 +322,9 @@ class ScanWorker(QThread):
                             "sec": r[2] if r else None})
             if (i + 1) % 10 == 0 or i + 1 == n:
                 self.progress.emit(int(100 * (i + 1) / n),
-                                   f"Lecture EXIF {i+1}/{n}  —  {Path(p).name}")
+                                   _("Reading EXIF {v0}/{n}  —  {name}").format(v0=i+1, n=n, name=Path(p).name))
         if n_tool:
-            self.progress.emit(100, f"({n_tool} fichier(s) lus via exiftool)")
+            self.progress.emit(100, _("({n_tool} file(s) read via exiftool)").format(n_tool=n_tool))
         self.done.emit(entries)
 
 
@@ -356,7 +356,7 @@ class ConvertWorker(QThread):
 
         if p["set32"]:
             if siril_safe_cmd(self.siril, "set32bits"):
-                self.progress.emit(0, "→ Siril passé en 32 bits.")
+                self.progress.emit(0, _("→ Siril switched to 32-bit."))
 
         try:
             for gi, g in enumerate(groups):
@@ -366,8 +366,7 @@ class ConvertWorker(QThread):
                 base = f"{prefix}{label}" if prefix else label
                 target = out_root / label
                 pc0 = int(100 * gi / n)
-                self.progress.emit(pc0, f"━━ {speed_text(g['sec'], g.get('num'), g.get('den'))} "
-                                        f"→ {target.name}/  ({len(g['files'])} images)")
+                self.progress.emit(pc0, _("━━ {v0} → {name}/  ({v2} images)").format(v0=speed_text(g['sec'], g.get('num'), g.get('den')), name=target.name, v2=len(g['files'])))
                 try:
                     target.mkdir(parents=True, exist_ok=True)
                 except Exception as e:
@@ -385,16 +384,15 @@ class ConvertWorker(QThread):
                             for old in target.glob(pat):
                                 old.unlink()
                 except Exception as e:
-                    self.progress.emit(pc0, f"⚠ Purge partielle : {e}")
+                    self.progress.emit(pc0, _("⚠ Partial purge: {e}").format(e=e))
 
                 # FITS étrangers restants → `convert` les avalerait : on saute.
                 strays = [f for f in target.iterdir()
                           if f.is_file() and f.suffix.lower() in (".fit", ".fits")]
                 if strays:
                     self.progress.emit(pc0,
-                        f"⚠ {len(strays)} FITS déjà présents dans {target.name}/ et non "
-                        "produits par ce script — groupe ignoré. Cochez « Vider le "
-                        "dossier cible » ou choisissez un autre dossier de sortie.")
+                        _("⚠ {v0} FITS already present in {name}/ and not produced by this script — group "
+                          "skipped. Tick “Empty the target folder” or choose another output folder.").format(v0=len(strays), name=target.name))
                     continue
 
                 # Liens temporaires, numérotés dans l'ordre chronologique.
@@ -409,7 +407,7 @@ class ConvertWorker(QThread):
                         used.add(place_file(f["path"], dst, mode))
                         links.append(dst)
                 except Exception as e:
-                    self.progress.emit(pc0, f"✗ Mise en place : {e}")
+                    self.progress.emit(pc0, _("✗ Set-up: {e}").format(e=e))
                     for l in links:
                         try: l.unlink()
                         except Exception: pass
@@ -424,13 +422,12 @@ class ConvertWorker(QThread):
                 # Conversion par Siril, dans le dossier cible.
                 ok = siril_safe_cmd(self.siril, f'cd "{target.resolve()}"')
                 if not ok:
-                    self.progress.emit(pc0, f"✗ cd impossible : {target}")
+                    self.progress.emit(pc0, _("✗ cd failed: {target}").format(target=target))
                 else:
                     args = ["convert", base] + (["-debayer"] if debayer else [])
                     ok = siril_safe_cmd(self.siril, *args)
                     if not ok and debayer:
-                        self.progress.emit(pc0, "⚠ convert -debayer a échoué — "
-                                                "nouvel essai sans dématriçage.")
+                        self.progress.emit(pc0, _("⚠ convert -debayer failed — retrying without debayering."))
                         ok = siril_safe_cmd(self.siril, "convert", base)
 
                 # Retrait des liens : ne restent que les FITS + la séquence.
@@ -444,10 +441,10 @@ class ConvertWorker(QThread):
                     n_ok += 1
                     via = "/".join(sorted(used)) or "—"
                     self.progress.emit(int(100 * (gi + 1) / n),
-                        f"✓ {target.name}/ : {len(made)} FITS + séquence «{base}» ({via}).")
+                        _("✓ {name}/: {v1} FITS + sequence “{base}” ({via}).").format(name=target.name, v1=len(made), base=base, via=via))
                 else:
                     self.progress.emit(int(100 * (gi + 1) / n),
-                        f"✗ {target.name}/ : conversion sans résultat.")
+                        _("✗ {name}/: conversion produced nothing.").format(name=target.name))
         finally:
             siril_safe_cmd(self.siril, f'cd "{orig_wd}"')
 
@@ -490,10 +487,10 @@ class StackWorker(QThread):
             dst = self.masters / f"master_{self.label}.fit"
             if self.single is not None:
                 shutil.copy2(self.single, dst)
-                self.done.emit(True, f"master_{self.label}.fit (pose unique, recopiée)")
+                self.done.emit(True, _("master_{label}.fit (single frame, copied)").format(label=self.label))
                 return
             if not siril_safe_cmd(self.siril, f'cd "{self.folder.resolve()}"'):
-                self.done.emit(False, f"cd impossible : {self.folder}")
+                self.done.emit(False, _("cd failed: {folder}").format(folder=self.folder))
                 return
             cmd = stack_command(self.n, f"master_{self.label}")
             self.progress.emit("   " + " ".join(cmd))
@@ -501,10 +498,10 @@ class StackWorker(QThread):
             made = [self.folder / f"master_{self.label}{e}" for e in (".fit", ".fits")]
             made = [m for m in made if m.is_file()]
             if not (ok and made):
-                self.done.emit(False, "l'empilement Siril n'a produit aucun master")
+                self.done.emit(False, _("Siril stacking produced no master"))
                 return
             os.replace(made[0], dst)            # remplace un master précédent
-            self.done.emit(True, f"master_{self.label}.fit ({self.n} poses)")
+            self.done.emit(True, _("master_{label}.fit ({n} frames)").format(label=self.label, n=self.n))
         except Exception as e:
             self.done.emit(False, str(e))
 
@@ -515,7 +512,7 @@ class ConvertWindow(QMainWindow):
     def __init__(self, siril):
         super().__init__()
         self.siril = siril
-        self.setWindowTitle(f"EclipseHDR 1 · Convert — RAW triés par vitesse — v{VERSION}")
+        self.setWindowTitle(_("EclipseHDR 1 · Convert — RAW sorted by shutter speed — v{VERSION}").format(VERSION=VERSION))
         self.setMinimumSize(980, 620)
         self.setStyleSheet(DARK_SS)
 
@@ -540,110 +537,109 @@ class ConvertWindow(QMainWindow):
         left = QWidget(); left.setFixedWidth(340)
         lv = QVBoxLayout(left); lv.setContentsMargins(0, 0, 0, 0); lv.setSpacing(6)
 
-        grp_d = QGroupBox("Dossiers")
+        grp_d = QGroupBox(_("Folders"))
         gd = QGridLayout(grp_d)
-        gd.addWidget(QLabel("RAW :"), 0, 0)
+        gd.addWidget(QLabel(_("RAW:")), 0, 0)
         self.ed_raw = QLineEdit()
-        self.ed_raw.setPlaceholderText("dossier contenant les RAW")
+        self.ed_raw.setPlaceholderText(_("folder containing the RAW files"))
         gd.addWidget(self.ed_raw, 0, 1)
         b1 = QPushButton("…"); b1.setFixedWidth(28); b1.clicked.connect(self._browse_raw)
         gd.addWidget(b1, 0, 2)
-        gd.addWidget(QLabel("Sortie :"), 1, 0)
+        gd.addWidget(QLabel(_("Output:")), 1, 0)
         self.ed_out = QLineEdit()
-        self.ed_out.setPlaceholderText("dossier où créer les sous-dossiers")
+        self.ed_out.setPlaceholderText(_("folder where the sub-folders are created"))
         gd.addWidget(self.ed_out, 1, 1)
         b2 = QPushButton("…"); b2.setFixedWidth(28); b2.clicked.connect(self._browse_out)
         gd.addWidget(b2, 1, 2)
-        self.btn_scan = QPushButton("🔍  Analyser les RAW")
+        self.btn_scan = QPushButton(_("🔍  Scan the RAW files"))
         self.btn_scan.setObjectName("BtnScan")
         self.btn_scan.clicked.connect(self._scan_raw)
         gd.addWidget(self.btn_scan, 2, 0, 1, 3)
         lv.addWidget(grp_d)
 
-        grp_g = QGroupBox("Regroupement")
+        grp_g = QGroupBox(_("Grouping"))
         gg = QGridLayout(grp_g)
-        gg.addWidget(QLabel("Tolérance (%) :"), 0, 0)
+        gg.addWidget(QLabel(_("Tolerance (%):")), 0, 0)
         self.spn_tol = QDoubleSpinBox()
         self.spn_tol.setRange(0.0, 25.0); self.spn_tol.setSingleStep(0.5)
         self.spn_tol.setDecimals(1); self.spn_tol.setValue(3.0)
         self.spn_tol.setToolTip(
-            "Deux poses sont mises dans le même groupe si leur écart relatif\n"
-            "est sous ce seuil. 3 % fusionne les arrondis (1/1000 vs 1/1024)\n"
-            "sans mélanger deux crans de 1/3 de diaph (26 % d'écart).")
+            _("Two frames go into the same group if their relative difference\n"
+              "is below this threshold. 3 % merges rounding differences (1/1000 vs 1/1024)\n"
+              "without mixing two 1/3-stop steps (26 % apart)."))
         self.spn_tol.valueChanged.connect(self._regroup)
         gg.addWidget(self.spn_tol, 0, 1)
-        gg.addWidget(QLabel("Préfixe séquence :"), 1, 0)
+        gg.addWidget(QLabel(_("Sequence prefix:")), 1, 0)
         self.ed_prefix = QLineEdit("")
-        self.ed_prefix.setPlaceholderText("(vide = nom du dossier)")
-        self.ed_prefix.setToolTip("Nom de base des FITS et de la séquence.\n"
-                                  "Vide : « 1-160_00001.fit ». Avec « v » : « v1-160_00001.fit ».")
+        self.ed_prefix.setPlaceholderText(_("(empty = folder name)"))
+        self.ed_prefix.setToolTip(_("Base name of the FITS files and of the sequence.\n"
+                                    "Empty: “1-160_00001.fit”. With “v”: “v1-160_00001.fit”."))
         gg.addWidget(self.ed_prefix, 1, 1)
         lv.addWidget(grp_g)
 
-        grp_c = QGroupBox("Conversion")
+        grp_c = QGroupBox(_("Conversion"))
         gc = QGridLayout(grp_c)
-        self.chk_debayer = QCheckBox("Dématriçage (RAW couleur)")
+        self.chk_debayer = QCheckBox(_("Debayer (colour RAW)"))
         self.chk_debayer.setChecked(True)
-        self.chk_debayer.setToolTip("Commande Siril « convert -debayer ». "
-                                    "Décochez pour garder la matrice de Bayer brute.")
+        self.chk_debayer.setToolTip(_("Siril command “convert -debayer”. Untick to keep the raw Bayer matrix."))
         gc.addWidget(self.chk_debayer, 0, 0, 1, 2)
-        gc.addWidget(QLabel("Mise en place :"), 1, 0)
+        gc.addWidget(QLabel(_("Set-up:")), 1, 0)
         self.cmb_place = QComboBox()
-        self.cmb_place.addItems(["Lien (rapide, 0 octet)", "Copie des RAW"])
-        self.cmb_place.setToolTip("Les RAW sont mis à disposition dans le dossier cible\n"
-                                  "le temps de la conversion, puis retirés. Le lien évite\n"
-                                  "de dupliquer des dizaines de Go.")
+        self.cmb_place.addItems([_("Link (fast, 0 bytes)"), _("Copy the RAW files")])
+        self.cmb_place.setToolTip(_("The RAW files are made available in the target folder\n"
+                                    "for the duration of the conversion, then removed. A link avoids\n"
+                                    "duplicating tens of GB."))
         gc.addWidget(self.cmb_place, 1, 1)
-        self.chk_32 = QCheckBox("Passer Siril en 32 bits")
+        self.chk_32 = QCheckBox(_("Switch Siril to 32-bit"))
         self.chk_32.setToolTip(
-            "Réglage global de Siril. Inutile ici (les RAW sont en 14 bits) et\n"
-            "double la taille des FITS — mais indispensable AVANT l'empilement\n"
-            "pour éviter la postérisation de la couronne faible.")
+            _("Global Siril setting. Useless here (the RAW files are 14-bit) and it\n"
+              "doubles the size of the FITS files — but essential BEFORE stacking\n"
+              "to avoid posterisation of the faint corona."))
         gc.addWidget(self.chk_32, 2, 0, 1, 2)
-        self.chk_purge = QCheckBox("Vider le dossier cible avant conversion")
-        self.chk_purge.setToolTip("Supprime tous les .fit/.fits/.seq du sous-dossier\n"
-                                  "cible (pas les RAW). À utiliser en connaissance de cause.")
+        self.chk_purge = QCheckBox(_("Empty the target folder before conversion"))
+        self.chk_purge.setToolTip(_("Deletes every .fit/.fits/.seq file in the target\n"
+                                    "sub-folder (not the RAW files). Use knowingly."))
         gc.addWidget(self.chk_purge, 3, 0, 1, 2)
         lv.addWidget(grp_c)
 
-        hint = QLabel("Un sous-dossier par vitesse est créé dans le dossier de sortie "
-                      "(1/160 s → « 1-160 »), avec les FITS dématriçés et la séquence "
-                      "prête pour EclipseHDR-2-Align.")
+        hint = QLabel(_("One sub-folder per shutter speed is created in the output folder (1/160 s → "
+                        "“1-160”), with the debayered FITS files and the sequence ready for "
+                        "EclipseHDR-2-Align."))
         hint.setWordWrap(True); hint.setStyleSheet("font-size:8pt; color:#888;")
         lv.addWidget(hint)
 
         lv.addStretch()
-        self.chk_pause = QCheckBox("Vérifier la Lune avant chaque alignement")
+        self.chk_pause = QCheckBox(_("Check the Moon before each alignment"))
         self.chk_pause.setToolTip(
-            "Enchaînement automatique : après la détection, s'arrête pour que vous\n"
-            "contrôliez les cercles bleus avant d'aligner. Décoché, l'alignement\n"
-            "part seul — mais s'arrête de lui-même si une détection est douteuse\n"
-            "(limbe introuvable ou confiance rouge).")
+            _("Automatic chain: after detection, stops so that you can check\n"
+              "the blue circles before aligning. Unticked, the alignment starts\n"
+              "by itself — but stops on its own if a detection is doubtful\n"
+              "(limb not found or red confidence)."))
         lv.addWidget(self.chk_pause)
-        self.btn_auto = QPushButton("⛓  Enchaînement automatique")
+        self.btn_auto = QPushButton(_("⛓  Automatic chain"))
         self.btn_auto.setObjectName("BtnScan"); self.btn_auto.setEnabled(False)
         self.btn_auto.setToolTip(
-            "Convertit la sélection, puis pour chaque vitesse : alignement sur la\n"
-            "Lune (EclipseHDR-2-Align), empilement selon le nombre de poses, et\n"
-            "rangement du master dans « masters/ » à côté des dossiers de vitesse.\n"
-            "Arrêter l'alignement d'une vitesse arrête tout l'enchaînement.")
+            _("Converts the selection, then for each speed: alignment on the\n"
+              "Moon (EclipseHDR-2-Align), stacking chosen from the number of frames, and\n"
+              "filing of the master in “masters/” next to the speed folders.\n"
+              "Stopping the alignment of one speed stops the whole chain."))
         self.btn_auto.clicked.connect(lambda: self._convert(chain=True))
         lv.addWidget(self.btn_auto)
-        self.btn_go = QPushButton("▶  Convertir la sélection")
+        self.btn_go = QPushButton(_("▶  Convert the selection"))
         self.btn_go.setObjectName("BtnGo"); self.btn_go.setEnabled(False)
         self.btn_go.clicked.connect(lambda: self._convert())
         lv.addWidget(self.btn_go)
-        self.btn_abort = QPushButton("⏹  Arrêter")
+        self.btn_abort = QPushButton(_("⏹  Stop"))
         self.btn_abort.setEnabled(False); self.btn_abort.clicked.connect(self._abort_all)
         lv.addWidget(self.btn_abort)
         h.addWidget(left)
 
         right = QWidget()
         rv = QVBoxLayout(right); rv.setContentsMargins(0, 0, 0, 0); rv.setSpacing(4)
-        grp_t = QGroupBox("Plan de rangement")
+        grp_t = QGroupBox(_("Filing plan"))
         gt = QVBoxLayout(grp_t)
         self.table = QTableWidget(0, 4)
-        self.table.setHorizontalHeaderLabels(["Vitesse", "Dossier", "Images", "Pose (s)"])
+        self.table.setHorizontalHeaderLabels([_("Speed"), _("Folder"), _("Images"), _("Exposure (s)")])
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         for c in (1, 2, 3):
             self.table.horizontalHeader().setSectionResizeMode(
@@ -652,8 +648,8 @@ class ConvertWindow(QMainWindow):
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         gt.addWidget(self.table)
         row = QHBoxLayout()
-        b_all = QPushButton("Tout cocher"); b_all.clicked.connect(lambda: self._check_all(True))
-        b_non = QPushButton("Tout décocher"); b_non.clicked.connect(lambda: self._check_all(False))
+        b_all = QPushButton(_("Tick all")); b_all.clicked.connect(lambda: self._check_all(True))
+        b_non = QPushButton(_("Untick all")); b_non.clicked.connect(lambda: self._check_all(False))
         row.addWidget(b_all); row.addWidget(b_non); row.addStretch()
         self.lbl_sum = QLabel("—"); self.lbl_sum.setStyleSheet("color:#999;")
         row.addWidget(self.lbl_sum)
@@ -664,7 +660,7 @@ class ConvertWindow(QMainWindow):
         rv.addWidget(self.log)
         h.addWidget(right, stretch=1)
 
-        self.statusBar().showMessage("Choisissez le dossier des RAW, puis « Analyser ».")
+        self.statusBar().showMessage(_("Choose the RAW folder, then “Scan”."))
 
     # =========================================================================
     #  Dossiers
@@ -682,7 +678,7 @@ class ConvertWindow(QMainWindow):
         self.ed_out.setText(str(cwd.parent if cwd.parent != cwd else cwd))
 
     def _browse_raw(self):
-        d = QFileDialog.getExistingDirectory(self, "Dossier des RAW",
+        d = QFileDialog.getExistingDirectory(self, _("RAW folder"),
                                              self.ed_raw.text() or os.getcwd())
         if d:
             self.ed_raw.setText(d)
@@ -690,7 +686,7 @@ class ConvertWindow(QMainWindow):
                 self.ed_out.setText(str(Path(d).parent))
 
     def _browse_out(self):
-        d = QFileDialog.getExistingDirectory(self, "Dossier de sortie",
+        d = QFileDialog.getExistingDirectory(self, _("Output folder"),
                                              self.ed_out.text() or os.getcwd())
         if d:
             self.ed_out.setText(d)
@@ -701,19 +697,19 @@ class ConvertWindow(QMainWindow):
     def _scan_raw(self):
         raw_dir = Path(self.ed_raw.text().strip() or ".")
         if not raw_dir.is_dir():
-            self._log(f"✗ Dossier introuvable : {raw_dir}")
+            self._log(_("✗ Folder not found: {raw_dir}").format(raw_dir=raw_dir))
             return
         files = sorted(str(f) for f in raw_dir.iterdir()
                        if f.is_file() and f.suffix.lower() in RAW_EXT)
         if not files:
-            self._log(f"Aucun fichier convertible dans {raw_dir}.")
+            self._log(_("No convertible file in {raw_dir}.").format(raw_dir=raw_dir))
             return
         self.btn_scan.setEnabled(False); self._set_go(False)
         self.btn_abort.setEnabled(True); self.prog.setValue(0)
-        self._log(f"━━ Analyse de {len(files)} fichier(s) dans {raw_dir}")
+        self._log(_("━━ Scanning {v0} file(s) in {raw_dir}").format(v0=len(files), raw_dir=raw_dir))
         if not shutil.which("exiftool"):
-            self._log("(exiftool absent : les RAW récents type CR3 pourraient ne pas "
-                      "être lus — installez-le si des poses ressortent « inconnues ».)")
+            self._log(_("(exiftool not found: recent RAW formats such as CR3 may not be readable — install "
+                        "it if some frames come out “unknown”.)"))
         self._scan = ScanWorker(files)
         self._scan.progress.connect(lambda v, m: (self.prog.setValue(v), self._log(m)))
         self._scan.done.connect(self._on_scan_done)
@@ -724,7 +720,7 @@ class ConvertWindow(QMainWindow):
     def _on_scan_done(self, entries):
         self._entries = entries
         n_ok = sum(1 for e in entries if e.get("sec"))
-        self._log(f"✓ Temps de pose lu sur {n_ok}/{len(entries)} fichier(s).")
+        self._log(_("✓ Exposure time read from {n_ok}/{v1} file(s).").format(n_ok=n_ok, v1=len(entries)))
         self._regroup()
 
     def _regroup(self):
@@ -733,8 +729,8 @@ class ConvertWindow(QMainWindow):
         self._groups, self._unknown = group_by_speed(self._entries, self.spn_tol.value())
         self._refresh_table()
         if self._unknown:
-            self._log(f"⚠ {len(self._unknown)} fichier(s) sans temps de pose lisible — "
-                      "non rangés (installez exiftool, ou traitez-les à part).")
+            self._log(_("⚠ {v0} file(s) without a readable exposure time — not filed (install exiftool, or "
+                        "process them separately).").format(v0=len(self._unknown)))
         self._set_go(bool(self._groups))
 
     def _refresh_table(self):
@@ -753,8 +749,7 @@ class ConvertWindow(QMainWindow):
                     itm.setFlags(itm.flags() & ~Qt.ItemFlag.ItemIsEditable)
                 self.table.setItem(i, c, itm)
         self.table.blockSignals(False)
-        self.lbl_sum.setText(f"{len(self._groups)} vitesse(s) · "
-                             f"{sum(len(g['files']) for g in self._groups)} image(s)")
+        self.lbl_sum.setText(_("{v0} speed(s) · {v1} image(s)").format(v0=len(self._groups), v1=sum(len(g['files']) for g in self._groups)))
 
     def _check_all(self, state: bool):
         st = Qt.CheckState.Checked if state else Qt.CheckState.Unchecked
@@ -777,18 +772,17 @@ class ConvertWindow(QMainWindow):
     def _convert(self, chain=False):
         groups = self._selected_groups()
         if not groups:
-            self._log("Aucun groupe coché.")
+            self._log(_("No group ticked."))
             return
         out_root = Path(self.ed_out.text().strip() or ".")
         try:
             out_root.mkdir(parents=True, exist_ok=True)
         except Exception as e:
-            self._log(f"✗ Dossier de sortie : {e}")
+            self._log(_("✗ Output folder: {e}").format(e=e))
             return
         if chain and not self._align_path().is_file():
-            self._log(f"✗ EclipseHDR-2-Align.py introuvable à côté de ce script "
-                      f"({self._align_path().parent}). L'enchaînement en a besoin : "
-                      "copiez les cinq scripts dans le même dossier.")
+            self._log(_("✗ EclipseHDR-2-Align.py not found next to this script ({parent}). The chain needs "
+                        "it: copy all the scripts into the same folder.").format(parent=self._align_path().parent))
             return
         self._auto_run = bool(chain)
         self._run_groups = groups
@@ -805,9 +799,9 @@ class ConvertWindow(QMainWindow):
         }
         self._set_go(False); self.btn_scan.setEnabled(False)
         self.btn_abort.setEnabled(True); self.prog.setValue(0)
-        self._log(f"━━ Conversion de {len(groups)} vitesse(s) → {out_root}")
+        self._log(_("━━ Converting {v0} speed(s) → {out_root}").format(v0=len(groups), out_root=out_root))
         siril_safe_log(self.siril,
-                       f"EclipseHDR-1-Convert — {len(groups)} vitesse(s) en cours…")
+                       _("EclipseHDR-1-Convert — {v0} speed(s) in progress…").format(v0=len(groups)))
         self._conv = ConvertWorker(self.siril, params)
         self._conv.progress.connect(lambda v, m: (self.prog.setValue(v), self._log(m)))
         self._conv.done.connect(self._on_convert_done)
@@ -818,18 +812,18 @@ class ConvertWindow(QMainWindow):
     def _on_convert_done(self, n_ok, n, aborted):
         self.prog.setValue(100)
         if aborted:
-            self._log(f"⏹ Interrompu : {n_ok}/{n} vitesse(s) traitée(s).")
+            self._log(_("⏹ Interrupted: {n_ok}/{n} speed(s) processed.").format(n_ok=n_ok, n=n))
             self._auto_run = False
             return
-        msg = f"✓ Terminé : {n_ok}/{n} vitesse(s) converties."
+        msg = _("✓ Done: {n_ok}/{n} speed(s) converted.").format(n_ok=n_ok, n=n)
         self._log(msg)
-        siril_safe_log(self.siril, f"EclipseHDR-1-Convert — {msg}")
+        siril_safe_log(self.siril, _("EclipseHDR-1-Convert — {msg}").format(msg=msg))
         if self._auto_run:
             self._auto_run = False
             self._auto_begin()
         elif n_ok:
-            self._log("→ Dans Siril : Ouvrir une séquence dans le sous-dossier voulu, "
-                      "ou lancez EclipseHDR-2-Align dessus.")
+            self._log(_("→ In Siril: open a sequence in the sub-folder you want, or run EclipseHDR-2-Align "
+                        "on it."))
 
     # =========================================================================
     #  ⛓  Enchaînement automatique : Align → empilement → masters/
@@ -846,14 +840,16 @@ class ConvertWindow(QMainWindow):
         À la première fois, ses dépendances (opencv…) peuvent s'installer : c'est
         pourquoi l'import n'est fait qu'au moment où on en a besoin."""
         if self._align_mod is None:
-            self._log("Chargement d'EclipseHDR-2-Align (la première fois, ses "
-                      "dépendances peuvent s'installer — patientez)…")
+            self._log(_("Loading EclipseHDR-2-Align (the first time, its dependencies may be installed — "
+                        "please wait)…"))
             QApplication.processEvents()
             spec = importlib.util.spec_from_file_location(
                 "eclipsehdr_align", str(self._align_path()))
             mod = importlib.util.module_from_spec(spec)
             sys.modules["eclipsehdr_align"] = mod
             spec.loader.exec_module(mod)
+            if hasattr(mod, "set_language"):
+                mod.set_language(self.siril, _LANG)
             self._align_mod = mod
         return self._align_mod
 
@@ -868,14 +864,14 @@ class ConvertWindow(QMainWindow):
             if files:
                 queue.append({"label": label, "folder": folder, "files": files})
         if not queue:
-            self._log("✗ Aucune vitesse convertie : rien à enchaîner.")
+            self._log(_("✗ No speed converted: nothing to chain."))
             return
         self._chain = {"queue": queue, "total": len(queue), "done": [], "stopped": None,
                        "masters": self._run_out / "masters", "win": None, "cur": None,
                        "stack": None}
         self._set_go(False); self.btn_scan.setEnabled(False)
         self.btn_abort.setEnabled(True)
-        self._log(f"━━ Enchaînement : {len(queue)} vitesse(s) → {self._chain['masters']}")
+        self._log(_("━━ Chain: {v0} speed(s) → {masters}").format(v0=len(queue), masters=self._chain['masters']))
         self._auto_next()
 
     def _auto_next(self):
@@ -888,16 +884,16 @@ class ConvertWindow(QMainWindow):
         c["cur"] = item
         n = len(item["files"])
         idx = c["total"] - len(c["queue"])
-        self._log(f"━━ [{idx}/{c['total']}] {item['label']} — {n} pose(s)")
+        self._log(_("━━ [{idx}/{total}] {label} — {n} frame(s)").format(idx=idx, total=c['total'], label=item['label'], n=n))
         if n == 1:
-            self._log("   Une seule pose : ni alignement ni empilement, elle sert de master.")
+            self._log(_("   A single frame: no alignment and no stacking, it is used as the master."))
             self._auto_stack(item, single=str(item["files"][0]))
             return
         try:
             mod = self._load_align()
             win = mod.AlignWindow(self.siril, autoload=False)
         except Exception as e:
-            self._log(f"✗ Impossible de charger EclipseHDR-2-Align : {e}")
+            self._log(_("✗ Cannot load EclipseHDR-2-Align: {e}").format(e=e))
             c["stopped"] = item["label"]; self._auto_end(); return
         c["win"] = win
         win.chain_finished.connect(self._on_align_finished)
@@ -916,10 +912,9 @@ class ConvertWindow(QMainWindow):
         seq_ok = (item["folder"] / "aligned_.seq").is_file()
         if c["stopped"] or not ok or not seq_ok:
             c["stopped"] = c["stopped"] or item["label"]
-            self._log(f"⏹ Alignement de {item['label']} arrêté ou incomplet — "
-                      "enchaînement interrompu (pas d'empilement).")
+            self._log(_("⏹ Alignment of {label} stopped or incomplete — chain interrupted (no stacking).").format(label=item['label']))
             self._auto_end(); return
-        self._log(f"✓ {item['label']} : alignement terminé.")
+        self._log(_("✓ {label}: alignment done.").format(label=item['label']))
         self._auto_stack(item, single=None)
 
     def _auto_stack(self, item, single):
@@ -939,10 +934,10 @@ class ConvertWindow(QMainWindow):
         item = c["cur"]
         if not ok:
             c["stopped"] = item["label"]
-            self._log(f"✗ {item['label']} : {msg} — enchaînement interrompu.")
+            self._log(_("✗ {label}: {msg} — chain interrupted.").format(label=item['label'], msg=msg))
             self._auto_end(); return
         c["done"].append(item["label"])
-        self._log(f"✓ {item['label']} → masters/{msg}")
+        self._log(_("✓ {label} → masters/{msg}").format(label=item['label'], msg=msg))
         QTimer.singleShot(0, self._auto_next)
 
     def _auto_end(self):
@@ -959,13 +954,11 @@ class ConvertWindow(QMainWindow):
         k, tot = len(c["done"]), c["total"]
         if c["stopped"]:
             left = [i["label"] for i in c["queue"]]
-            self._log(f"⏹ Enchaînement arrêté à «{c['stopped']}» : {k}/{tot} master(s) "
-                      f"dans masters/." + (f" Non traité : {', '.join(left)}." if left else ""))
+            self._log(_("⏹ Chain stopped at “{stopped}”: {k}/{tot} master(s) in masters/.").format(stopped=c['stopped'], k=k, tot=tot) + (_(" Not processed: {v0}.").format(v0=', '.join(left)) if left else ""))
         else:
-            self._log(f"✓ Enchaînement terminé : {k}/{tot} master(s) dans {c['masters']}")
-            self._log("→ Siril est positionné dans masters/ : phase 3 "
-                      "(EclipseHDR-2-Align, ☾ Éclipse → Ajouter → Dossier).")
-            siril_safe_log(self.siril, f"EclipseHDR-1-Convert — enchaînement : {k}/{tot} masters.")
+            self._log(_("✓ Chain finished: {k}/{tot} master(s) in {masters}").format(k=k, tot=tot, masters=c['masters']))
+            self._log(_("→ Siril is now in masters/: phase 3 (EclipseHDR-2-Align, ☾ Eclipse → Add → Folder)."))
+            siril_safe_log(self.siril, _("EclipseHDR-1-Convert — chain: {k}/{tot} masters.").format(k=k, tot=tot))
         self.prog.setValue(100)
         self._set_idle()
 
@@ -984,15 +977,14 @@ class ConvertWindow(QMainWindow):
             if c.get("win") is not None:
                 c["win"].close()          # → chain_finished(False)
             if not wait:
-                self._log("⏹ Arrêt demandé — l'empilement en cours (s'il y en a un) "
-                          "se termine avant l'arrêt.")
+                self._log(_("⏹ Stop requested — the stacking in progress (if any) finishes before stopping."))
         for w in (self._scan, self._conv):
             if w and w.isRunning():
                 w.abort()
                 if wait:
                     w.wait(5000)
         if not wait:
-            self._log("⏹ Arrêt demandé…")
+            self._log(_("⏹ Stop requested…"))
 
     # =========================================================================
     def _log(self, msg: str):
@@ -1022,6 +1014,290 @@ class ConvertWindow(QMainWindow):
         super().closeEvent(event)
 
 
+# ═══════════════════════════════════════════════════════════════════════════
+#  Internationalisation / Internationalization
+#
+#  English is the default language. French is built in (_FR below). Any other
+#  language is read from a "<this script's name>.<lang>.json" file placed next
+#  to the script: a {"English text": "translation"} map (see
+#  tools/i18n_template.py to generate a template). The language is the one of
+#  Siril (Preferences → General → Language); the environment variable
+#  ECLIPSEHDR_LANG (e.g. "fr", "de", "pt_BR") overrides it. A missing entry
+#  or file simply leaves the English text.
+# ═══════════════════════════════════════════════════════════════════════════
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+_FR = {
+    "Reading EXIF {v0}/{n}  —  {name}":
+        "Lecture EXIF {v0}/{n}  —  {name}",
+    "({n_tool} file(s) read via exiftool)":
+        "({n_tool} fichier(s) lus via exiftool)",
+    "→ Siril switched to 32-bit.":
+        "→ Siril passé en 32 bits.",
+    "⚠ Partial purge: {e}":
+        "⚠ Purge partielle : {e}",
+    "⚠ {v0} FITS already present in {name}/ and not produced by this script — group skipped. Tick “Empty the target folder” or choose another output folder.":
+        "⚠ {v0} FITS déjà présents dans {name}/ et non produits par ce script — groupe ignoré. Cochez « Vider le dossier cible » ou choisissez un autre dossier de sortie.",
+    "✗ Set-up: {e}":
+        "✗ Mise en place : {e}",
+    "✗ cd failed: {target}":
+        "✗ cd impossible : {target}",
+    "⚠ convert -debayer failed — retrying without debayering.":
+        "⚠ convert -debayer a échoué — nouvel essai sans dématriçage.",
+    "✓ {name}/: {v1} FITS + sequence “{base}” ({via}).":
+        "✓ {name}/ : {v1} FITS + séquence «{base}» ({via}).",
+    "✗ {name}/: conversion produced nothing.":
+        "✗ {name}/ : conversion sans résultat.",
+    "master_{label}.fit (single frame, copied)":
+        "master_{label}.fit (pose unique, recopiée)",
+    "cd failed: {folder}":
+        "cd impossible : {folder}",
+    "Siril stacking produced no master":
+        "l'empilement Siril n'a produit aucun master",
+    "master_{label}.fit ({n} frames)":
+        "master_{label}.fit ({n} poses)",
+    "EclipseHDR 1 · Convert — RAW sorted by shutter speed — v{VERSION}":
+        "EclipseHDR 1 · Convert — RAW triés par vitesse — v{VERSION}",
+    "Folders":
+        "Dossiers",
+    "RAW:":
+        "RAW :",
+    "folder containing the RAW files":
+        "dossier contenant les RAW",
+    "Output:":
+        "Sortie :",
+    "folder where the sub-folders are created":
+        "dossier où créer les sous-dossiers",
+    "🔍  Scan the RAW files":
+        "🔍  Analyser les RAW",
+    "Grouping":
+        "Regroupement",
+    "Tolerance (%):":
+        "Tolérance (%) :",
+    "Two frames go into the same group if their relative difference\nis below this threshold. 3 % merges rounding differences (1/1000 vs 1/1024)\nwithout mixing two 1/3-stop steps (26 % apart).":
+        "Deux poses sont mises dans le même groupe si leur écart relatif\nest sous ce seuil. 3 % fusionne les arrondis (1/1000 vs 1/1024)\nsans mélanger deux crans de 1/3 de diaph (26 % d'écart).",
+    "Sequence prefix:":
+        "Préfixe séquence :",
+    "(empty = folder name)":
+        "(vide = nom du dossier)",
+    "Base name of the FITS files and of the sequence.\nEmpty: “1-160_00001.fit”. With “v”: “v1-160_00001.fit”.":
+        "Nom de base des FITS et de la séquence.\nVide : « 1-160_00001.fit ». Avec « v » : « v1-160_00001.fit ».",
+    "Debayer (colour RAW)":
+        "Dématriçage (RAW couleur)",
+    "Siril command “convert -debayer”. Untick to keep the raw Bayer matrix.":
+        "Commande Siril « convert -debayer ». Décochez pour garder la matrice de Bayer brute.",
+    "Set-up:":
+        "Mise en place :",
+    "Link (fast, 0 bytes)":
+        "Lien (rapide, 0 octet)",
+    "Copy the RAW files":
+        "Copie des RAW",
+    "The RAW files are made available in the target folder\nfor the duration of the conversion, then removed. A link avoids\nduplicating tens of GB.":
+        "Les RAW sont mis à disposition dans le dossier cible\nle temps de la conversion, puis retirés. Le lien évite\nde dupliquer des dizaines de Go.",
+    "Switch Siril to 32-bit":
+        "Passer Siril en 32 bits",
+    "Global Siril setting. Useless here (the RAW files are 14-bit) and it\ndoubles the size of the FITS files — but essential BEFORE stacking\nto avoid posterisation of the faint corona.":
+        "Réglage global de Siril. Inutile ici (les RAW sont en 14 bits) et\ndouble la taille des FITS — mais indispensable AVANT l'empilement\npour éviter la postérisation de la couronne faible.",
+    "Empty the target folder before conversion":
+        "Vider le dossier cible avant conversion",
+    "Deletes every .fit/.fits/.seq file in the target\nsub-folder (not the RAW files). Use knowingly.":
+        "Supprime tous les .fit/.fits/.seq du sous-dossier\ncible (pas les RAW). À utiliser en connaissance de cause.",
+    "One sub-folder per shutter speed is created in the output folder (1/160 s → “1-160”), with the debayered FITS files and the sequence ready for EclipseHDR-2-Align.":
+        "Un sous-dossier par vitesse est créé dans le dossier de sortie (1/160 s → « 1-160 »), avec les FITS dématriçés et la séquence prête pour EclipseHDR-2-Align.",
+    "Check the Moon before each alignment":
+        "Vérifier la Lune avant chaque alignement",
+    "Automatic chain: after detection, stops so that you can check\nthe blue circles before aligning. Unticked, the alignment starts\nby itself — but stops on its own if a detection is doubtful\n(limb not found or red confidence).":
+        "Enchaînement automatique : après la détection, s'arrête pour que vous\ncontrôliez les cercles bleus avant d'aligner. Décoché, l'alignement\npart seul — mais s'arrête de lui-même si une détection est douteuse\n(limbe introuvable ou confiance rouge).",
+    "⛓  Automatic chain":
+        "⛓  Enchaînement automatique",
+    "Converts the selection, then for each speed: alignment on the\nMoon (EclipseHDR-2-Align), stacking chosen from the number of frames, and\nfiling of the master in “masters/” next to the speed folders.\nStopping the alignment of one speed stops the whole chain.":
+        "Convertit la sélection, puis pour chaque vitesse : alignement sur la\nLune (EclipseHDR-2-Align), empilement selon le nombre de poses, et\nrangement du master dans « masters/ » à côté des dossiers de vitesse.\nArrêter l'alignement d'une vitesse arrête tout l'enchaînement.",
+    "▶  Convert the selection":
+        "▶  Convertir la sélection",
+    "⏹  Stop":
+        "⏹  Arrêter",
+    "Filing plan":
+        "Plan de rangement",
+    "Speed":
+        "Vitesse",
+    "Folder":
+        "Dossier",
+    "Exposure (s)":
+        "Pose (s)",
+    "Tick all":
+        "Tout cocher",
+    "Untick all":
+        "Tout décocher",
+    "Choose the RAW folder, then “Scan”.":
+        "Choisissez le dossier des RAW, puis « Analyser ».",
+    "RAW folder":
+        "Dossier des RAW",
+    "Output folder":
+        "Dossier de sortie",
+    "✗ Folder not found: {raw_dir}":
+        "✗ Dossier introuvable : {raw_dir}",
+    "No convertible file in {raw_dir}.":
+        "Aucun fichier convertible dans {raw_dir}.",
+    "━━ Scanning {v0} file(s) in {raw_dir}":
+        "━━ Analyse de {v0} fichier(s) dans {raw_dir}",
+    "(exiftool not found: recent RAW formats such as CR3 may not be readable — install it if some frames come out “unknown”.)":
+        "(exiftool absent : les RAW récents type CR3 pourraient ne pas être lus — installez-le si des poses ressortent « inconnues ».)",
+    "✓ Exposure time read from {n_ok}/{v1} file(s).":
+        "✓ Temps de pose lu sur {n_ok}/{v1} fichier(s).",
+    "⚠ {v0} file(s) without a readable exposure time — not filed (install exiftool, or process them separately).":
+        "⚠ {v0} fichier(s) sans temps de pose lisible — non rangés (installez exiftool, ou traitez-les à part).",
+    "{v0} speed(s) · {v1} image(s)":
+        "{v0} vitesse(s) · {v1} image(s)",
+    "No group ticked.":
+        "Aucun groupe coché.",
+    "✗ Output folder: {e}":
+        "✗ Dossier de sortie : {e}",
+    "✗ EclipseHDR-2-Align.py not found next to this script ({parent}). The chain needs it: copy all the scripts into the same folder.":
+        "✗ EclipseHDR-2-Align.py introuvable à côté de ce script ({parent}). L'enchaînement en a besoin : copiez les cinq scripts dans le même dossier.",
+    "━━ Converting {v0} speed(s) → {out_root}":
+        "━━ Conversion de {v0} vitesse(s) → {out_root}",
+    "EclipseHDR-1-Convert — {v0} speed(s) in progress…":
+        "EclipseHDR-1-Convert — {v0} vitesse(s) en cours…",
+    "⏹ Interrupted: {n_ok}/{n} speed(s) processed.":
+        "⏹ Interrompu : {n_ok}/{n} vitesse(s) traitée(s).",
+    "✓ Done: {n_ok}/{n} speed(s) converted.":
+        "✓ Terminé : {n_ok}/{n} vitesse(s) converties.",
+    "→ In Siril: open a sequence in the sub-folder you want, or run EclipseHDR-2-Align on it.":
+        "→ Dans Siril : Ouvrir une séquence dans le sous-dossier voulu, ou lancez EclipseHDR-2-Align dessus.",
+    "Loading EclipseHDR-2-Align (the first time, its dependencies may be installed — please wait)…":
+        "Chargement d'EclipseHDR-2-Align (la première fois, ses dépendances peuvent s'installer — patientez)…",
+    "✗ No speed converted: nothing to chain.":
+        "✗ Aucune vitesse convertie : rien à enchaîner.",
+    "━━ Chain: {v0} speed(s) → {masters}":
+        "━━ Enchaînement : {v0} vitesse(s) → {masters}",
+    "━━ [{idx}/{total}] {label} — {n} frame(s)":
+        "━━ [{idx}/{total}] {label} — {n} pose(s)",
+    "   A single frame: no alignment and no stacking, it is used as the master.":
+        "   Une seule pose : ni alignement ni empilement, elle sert de master.",
+    "✗ Cannot load EclipseHDR-2-Align: {e}":
+        "✗ Impossible de charger EclipseHDR-2-Align : {e}",
+    "⏹ Alignment of {label} stopped or incomplete — chain interrupted (no stacking).":
+        "⏹ Alignement de {label} arrêté ou incomplet — enchaînement interrompu (pas d'empilement).",
+    "✓ {label}: alignment done.":
+        "✓ {label} : alignement terminé.",
+    "✗ {label}: {msg} — chain interrupted.":
+        "✗ {label} : {msg} — enchaînement interrompu.",
+    "⏹ Chain stopped at “{stopped}”: {k}/{tot} master(s) in masters/.":
+        "⏹ Enchaînement arrêté à «{stopped}» : {k}/{tot} master(s) dans masters/.",
+    " Not processed: {v0}.":
+        " Non traité : {v0}.",
+    "✓ Chain finished: {k}/{tot} master(s) in {masters}":
+        "✓ Enchaînement terminé : {k}/{tot} master(s) dans {masters}",
+    "→ Siril is now in masters/: phase 3 (EclipseHDR-2-Align, ☾ Eclipse → Add → Folder).":
+        "→ Siril est positionné dans masters/ : phase 3 (EclipseHDR-2-Align, ☾ Éclipse → Ajouter → Dossier).",
+    "EclipseHDR-1-Convert — chain: {k}/{tot} masters.":
+        "EclipseHDR-1-Convert — enchaînement : {k}/{tot} masters.",
+    "⏹ Stop requested — the stacking in progress (if any) finishes before stopping.":
+        "⏹ Arrêt demandé — l'empilement en cours (s'il y en a un) se termine avant l'arrêt.",
+    "⏹ Stop requested…":
+        "⏹ Arrêt demandé…",
+}
+
+_CATALOG = {}
+_LANG = "en"
+
+
+def _(text):
+    """Translate a UI text (English source text → current language)."""
+    return _CATALOG.get(text, text)
+
+
+def _placeholders(text):
+    import string
+    try:
+        return sorted({f[1] for f in string.Formatter().parse(text) if f[1] is not None})
+    except ValueError:
+        return None
+
+
+def _system_language():
+    """Language of the operating system (used when Siril is set to 'system')."""
+    import locale
+    try:
+        code = (locale.getlocale()[0] or "")
+    except Exception:
+        code = ""
+    if not code:
+        code = os.environ.get("LC_ALL") or os.environ.get("LANG") or ""
+    if not code and sys.platform == "darwin":
+        try:
+            code = subprocess.run(["defaults", "read", "-g", "AppleLocale"],
+                                  capture_output=True, text=True, timeout=3).stdout.strip()
+        except Exception:
+            code = ""
+    if not code and sys.platform.startswith("win"):
+        try:
+            import ctypes
+            code = locale.windows_locale.get(
+                ctypes.windll.kernel32.GetUserDefaultUILanguage(), "")
+        except Exception:
+            code = ""
+    return code
+
+
+def _detect_language(siril=None):
+    """Language code: ECLIPSEHDR_LANG > Siril (core.lang) > system. Lower case, 'fr' or 'pt_br'."""
+    lang = os.environ.get("ECLIPSEHDR_LANG", "").strip()
+    if not lang and siril is not None:
+        try:
+            lang = str(siril.get_siril_config("core", "lang") or "").strip()
+        except Exception:
+            lang = ""
+        if not lang:                     # secours : lire le fichier de configuration de Siril
+            try:
+                import configparser
+                cfgdir = Path(siril.get_siril_configdir())
+                inis = sorted(cfgdir.glob("config*.ini"), key=lambda p: p.stat().st_mtime, reverse=True)
+                if inis:
+                    cp = configparser.ConfigParser(interpolation=None)
+                    cp.read(inis[0], encoding="utf-8")
+                    lang = cp.get("core", "lang", fallback="").strip()
+            except Exception:
+                lang = ""
+    if not lang:
+        lang = _system_language()
+    return lang.replace("-", "_").split(".")[0].split("@")[0].lower()
+
+
+def set_language(siril=None, lang=None):
+    """Select the UI language. Returns the code actually used ('en' if none)."""
+    global _CATALOG, _LANG
+    _CATALOG, _LANG = {}, "en"
+    code = (lang or _detect_language(siril) or "en").replace("-", "_").lower()
+    candidates = [code] + ([code.split("_")[0]] if "_" in code else [])
+    here = Path(__file__).resolve()
+    files = {}
+    for f in here.parent.glob(here.stem + ".*.json"):
+        files[f.name[len(here.stem) + 1:-5].replace("-", "_").lower()] = f
+    for cand in candidates:
+        if cand in ("en", ""):
+            return _LANG
+        cat = dict(_FR) if cand == "fr" else {}
+        if cand in files:
+            try:
+                data = json.loads(files[cand].read_text(encoding="utf-8"))
+                for k, v in data.items():
+                    if isinstance(v, str) and v and _placeholders(k) == _placeholders(v):
+                        cat[k] = v
+                    elif isinstance(v, str) and v:
+                        print(f"[i18n] {files[cand].name}: placeholders differ, entry ignored: {k[:50]!r}")
+            except Exception as e:
+                print(f"[i18n] {files[cand].name}: {e}")
+        if cat:
+            _CATALOG, _LANG = cat, cand
+            return _LANG
+    return _LANG
+
+
 def main():
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
@@ -1029,7 +1305,8 @@ def main():
     try:
         siril.connect()
     except Exception as e:
-        print(f"Avertissement : connexion Siril impossible ({e}).")
+        print(f"Warning: cannot connect to Siril ({e}).")
+    set_language(siril)
     win = ConvertWindow(siril)
     win.show()
     app.exec()

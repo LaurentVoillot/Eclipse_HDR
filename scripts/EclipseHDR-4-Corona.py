@@ -67,7 +67,7 @@ import tempfile
 try:
     import sirilpy as s
 except ImportError:
-    print("Erreur : module sirilpy introuvable.")
+    print("Error: sirilpy module not found.")
     sys.exit(1)
 
 s.ensure_installed("numpy", "astropy", "scipy", "PyQt6")
@@ -163,7 +163,7 @@ def to_pixmap(disp):
         return QPixmap.fromImage(QImage(g.tobytes(), w, h, w, QImage.Format.Format_Grayscale8))
     rgb = np.flipud((np.clip(disp, 0, 1) * 255).astype(np.uint8).transpose(1, 2, 0))
     rgb = np.ascontiguousarray(rgb[:, :, :3])
-    h, w, _ = rgb.shape
+    h, w, __ = rgb.shape
     return QPixmap.fromImage(QImage(rgb.tobytes(), w, h, 3 * w, QImage.Format.Format_RGB888))
 
 def neutralize_corona(img, amount, balance=True):
@@ -292,7 +292,7 @@ def mgn(lum, scales=(1.25, 2.5, 5, 10, 20, 40), k=0.7, gamma=3.2, h=0.7,
         std = np.where(std < 1e-6, 1e-6, std)
         detail += np.arctan(k * (a - mean) / std)
         if progress:
-            progress(20 + int(60 * (i + 1) / n), f"MGN — échelle {sgm:g} px")
+            progress(20 + int(60 * (i + 1) / n), _("MGN — scale {sgm:g} px").format(sgm=sgm))
     detail /= n
     # détail arctan ∈ [-π/2, π/2] ramené en ~[0,1], mélangé à la tonalité globale
     return (h * g + (1.0 - h) * (0.5 + detail / np.pi)).astype(np.float32)
@@ -543,18 +543,18 @@ class CoronaWorker(QThread):
             lum = chans[0] if len(chans) == 1 else np.mean(chans, axis=0).astype(np.float32)
 
             if p["method"] == "fnrgf":
-                self.progress.emit(20, "FNRGF — séries de Fourier azimutales…")
+                self.progress.emit(20, _("FNRGF — azimuthal Fourier series…"))
                 L = fnrgf(lum, p["cx"], p["cy"], p["lunar_r"], p["order"],
                           p["smooth"], p["denoise"], p["rmax"], abort=ab)
-                self.progress.emit(85, "FNRGF — fini.")
+                self.progress.emit(85, _("FNRGF — done."))
             elif p["method"] == "tangential":
-                self.progress.emit(20, "Détail tangentiel — espace polaire…")
+                self.progress.emit(20, _("Tangential detail — polar space…"))
                 L = tangential_detail(lum, p["cx"], p["cy"], p["lunar_r"],
                                       p["arc"], p["strength"], p["denoise"],
                                       p["rmax"], abort=ab)
-                self.progress.emit(85, "Détail tangentiel — fini.")
+                self.progress.emit(85, _("Tangential detail — done."))
             else:
-                self.progress.emit(15, "MGN…")
+                self.progress.emit(15, _("MGN…"))
                 L = mgn(lum, p["scales"], p["k"], p["gamma"], p["h"], p["denoise"],
                         progress=lambda v, m: self.progress.emit(v, m), abort=ab)
 
@@ -569,14 +569,13 @@ class CoronaWorker(QThread):
 
             if (stacked.ndim == 3 and (p.get("neutral", 0.0) > 1e-6
                                      or p.get("neutral_wb", False))):
-                self.progress.emit(90, "Neutralisation de la couronne…")
+                self.progress.emit(90, _("Neutralising the corona…"))
                 stacked, g = neutralize_corona(stacked, p["neutral"],
                                                p.get("neutral_wb", True))
-                self.progress.emit(91, f"Couronne neutralisée "
-                                       f"(balance R/V/B ×{g[0]:.3f}/{g[1]:.3f}/{g[2]:.3f}).")
+                self.progress.emit(91, _("Corona neutralised (R/G/B balance ×{v0:.3f}/{v1:.3f}/{v2:.3f}).").format(v0=g[0], v1=g[1], v2=g[2]))
 
             _ck(ab)
-            self.progress.emit(92, "Normalisation…")
+            self.progress.emit(92, _("Normalising…"))
             if p["method"] == "tangential":
                 # Tonalité du HDR PRÉSERVÉE : division par le max, aucune
                 # remontée du point noir → le fond reste sombre et l'image
@@ -641,8 +640,7 @@ class CoronaWorker(QThread):
                     if ref.any():
                         lvl = float(np.percentile(lum_o[ref], 20.0))   # fond de ciel
                         out = (out * (1.0 - ww) + lvl * ww).astype(np.float32)
-                        self.progress.emit(97, f"Disque lunaire ramené au niveau du "
-                                               f"fond de ciel ({lvl:.4f}).")
+                        self.progress.emit(97, _("Lunar disc brought back to the sky-background level ({lvl:.4f}).").format(lvl=lvl))
                 elif p["method"] != "tangential":
                     # Le détail tangentiel est nul sous le limbe : son disque EST
                     # déjà l'image d'origine. Les autres méthodes l'ont écrasé ;
@@ -654,9 +652,8 @@ class CoronaWorker(QThread):
                         src = (np.stack(chans) if out.ndim == 3 else lum)
                         out = (out * (1.0 - ww) + np.clip(src * g, 0.0, 1.0) * ww
                                ).astype(np.float32)
-                        self.progress.emit(97, "Disque lunaire laissé tel quel "
-                                               "(image d'origine).")
-            self.progress.emit(100, "Terminé.")
+                        self.progress.emit(97, _("Lunar disc left as is (original image)."))
+            self.progress.emit(100, _("Done."))
             self.done.emit(out)
         except Aborted:
             # Sortie volontaire : ni `done` ni `error`. On ne publie AUCUN
@@ -731,9 +728,9 @@ class CenterView(QGraphicsView):
 
 # ── Presets d'échelles ───────────────────────────────────────────────────────
 SCALE_PRESETS = {
-    "Fin (détail serré)":         (1.25, 2.5, 5, 10),
+    "Fine (tight detail)":        (1.25, 2.5, 5, 10),
     "Standard":                   (1.25, 2.5, 5, 10, 20, 40),
-    "Large (grandes structures)": (2.5, 5, 10, 20, 40, 80),
+    "Wide (large structures)":    (2.5, 5, 10, 20, 40, 80),
 }
 
 
@@ -762,10 +759,10 @@ class ZoomBar(QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(self.GAP)
         for txt, tip, fn in (
-                ("Fit", "Ajuster l'image à la fenêtre", self.fit),
-                ("1:1", "Taille réelle : un pixel image = un pixel écran", self.actual),
-                ("+", "Zoom avant", lambda: self.zoom(self.STEP)),
-                ("\u2212", "Zoom arrière", lambda: self.zoom(1.0 / self.STEP))):
+                ("Fit", _("Fit image to window"), self.fit),
+                ("1:1", _("Actual size: one image pixel = one screen pixel"), self.actual),
+                ("+", _("Zoom in"), lambda: self.zoom(self.STEP)),
+                ("\u2212", _("Zoom out"), lambda: self.zoom(1.0 / self.STEP))):
             b = QPushButton(txt, self)
             b.setObjectName("BtnZoom")
             b.setFixedSize(self.BTN_W, self.BTN_H)
@@ -797,7 +794,7 @@ class CoronaWindow(QMainWindow):
     def __init__(self, siril):
         super().__init__()
         self.siril = siril
-        self.setWindowTitle(f"EclipseHDR 4 · Corona — détail tangentiel — v{VERSION}")
+        self.setWindowTitle(_("EclipseHDR 4 · Corona — tangential detail — v{VERSION}").format(VERSION=VERSION))
         self.setMinimumSize(980, 660)
         self.setStyleSheet(DARK_SS)
 
@@ -822,8 +819,8 @@ class CoronaWindow(QMainWindow):
         lv = QVBoxLayout(left); lv.setContentsMargins(0, 0, 0, 0); lv.setSpacing(6)
 
         row0 = QHBoxLayout()
-        b_reload = QPushButton("⟳ Image Siril"); b_reload.clicked.connect(self._load_image)
-        b_open = QPushButton("Fichier…"); b_open.clicked.connect(self._open_file)
+        b_reload = QPushButton(_("⟳ Siril image")); b_reload.clicked.connect(self._load_image)
+        b_open = QPushButton(_("File…")); b_open.clicked.connect(self._open_file)
         row0.addWidget(b_reload); row0.addWidget(b_open)
         lv.addLayout(row0)
         self.lbl_img = QLabel("—")
@@ -831,51 +828,50 @@ class CoronaWindow(QMainWindow):
         lv.addWidget(self.lbl_img)
 
         mrow = QHBoxLayout()
-        mrow.addWidget(QLabel("Méthode :"))
+        mrow.addWidget(QLabel(_("Method:")))
         self.cmb_method = QComboBox()
-        self.cmb_method.addItems(["FNRGF (réglable)",
-                                  "MGN (multi-échelle)",
-                                  "Détail tangentiel (ACHF)"])
+        self.cmb_method.addItems([_("FNRGF (adjustable)"),
+                                  _("MGN (multi-scale)"),
+                                  _("Tangential detail (ACHF)")])
         self.cmb_method.currentIndexChanged.connect(self._on_method_changed)
         mrow.addWidget(self.cmb_method)
         lv.addLayout(mrow)
 
         # ── Groupe centre (méthodes radiales : FNRGF / tangentiel) ─────
-        self.grp_center = QGroupBox("Centre — FNRGF / tangentiel")
+        self.grp_center = QGroupBox(_("Centre — FNRGF / tangential"))
         gn = QGridLayout(self.grp_center)
-        b_auto = QPushButton("◎ Détecter le centre")
-        b_auto.setToolTip("Reprend d'abord le cercle inscrit dans l'en-tête par "
-                          "EclipseHDR-2-Align (via FusionHDR) ; à défaut, le détecte "
-                          "sur l'image.")
+        b_auto = QPushButton(_("◎ Detect the centre"))
+        b_auto.setToolTip(_("First reads the circle written to the header by EclipseHDR-2-Align (via FusionHDR); "
+                            "failing that, detects it on the image."))
         b_auto.clicked.connect(
             lambda: self._center_from_header() or self._auto_center())
         gn.addWidget(b_auto, 0, 0, 1, 2)
-        self.lbl_center = QLabel("centre : —")
+        self.lbl_center = QLabel(_("centre: —"))
         self.lbl_center.setStyleSheet("font-size:9pt; color:#aaa;")
         gn.addWidget(self.lbl_center, 1, 0, 1, 2)
-        gn.addWidget(QLabel("Rayon lunaire (px) :"), 2, 0)
+        gn.addWidget(QLabel(_("Lunar radius (px):")), 2, 0)
         self.spn_lunar = QSpinBox(); self.spn_lunar.setRange(0, 20000)
         self.spn_lunar.valueChanged.connect(self._draw_overlay)
         gn.addWidget(self.spn_lunar, 2, 1)
-        gn.addWidget(QLabel("Rayon max couronne (px) :"), 3, 0)
+        gn.addWidget(QLabel(_("Max corona radius (px):")), 3, 0)
         self.spn_rmax = QSpinBox(); self.spn_rmax.setRange(0, 40000)
         self.spn_rmax.setSingleStep(10)
-        self.spn_rmax.setToolTip("0 = pas de limite. Sinon, tout au-delà de ce rayon "
-                                 "passe en noir (supprime les coins bruités).")
+        self.spn_rmax.setToolTip(_("0 = no limit. Otherwise everything beyond this radius goes black (removes the noisy "
+                                   "corners)."))
         self.spn_rmax.valueChanged.connect(self._draw_overlay)
         gn.addWidget(self.spn_rmax, 3, 1)
         lv.addWidget(self.grp_center)
 
         # ── Groupe FNRGF ──────────────────────────────────────────────────────
-        self.grp_fnrgf = QGroupBox("FNRGF — séries de Fourier azimutales")
+        self.grp_fnrgf = QGroupBox(_("FNRGF — azimuthal Fourier series"))
         gf = QGridLayout(self.grp_fnrgf)
-        gf.addWidget(QLabel("Ordre Fourier :"), 0, 0)
+        gf.addWidget(QLabel(_("Fourier order:")), 0, 0)
         self.spn_order = QSpinBox(); self.spn_order.setRange(1, 40)
         self.spn_order.setValue(8)
-        self.spn_order.setToolTip("Faible (2–4) = grandes structures, rendu naturel ; "
-                                  "élevé (12–20) = très aplati, détail fin, supprime les lobes.")
+        self.spn_order.setToolTip(_("Low (2–4) = large structures, natural look; high (12–20) = very flattened, fine "
+                                    "detail, removes the lobes."))
         gf.addWidget(self.spn_order, 0, 1)
-        gf.addWidget(QLabel("Lissage radial :"), 1, 0)
+        gf.addWidget(QLabel(_("Radial smoothing:")), 1, 0)
         self.spn_rsmooth = QDoubleSpinBox(); self.spn_rsmooth.setRange(1.0, 200.0)
         self.spn_rsmooth.setValue(8.0)
         gf.addWidget(self.spn_rsmooth, 1, 1)
@@ -883,15 +879,15 @@ class CoronaWindow(QMainWindow):
         lv.addWidget(self.grp_fnrgf)
 
         # ── Groupe Détail tangentiel ──────────────────────────────────────────
-        self.grp_tang = QGroupBox("Détail tangentiel — ACHF simplifié")
+        self.grp_tang = QGroupBox(_("Tangential detail — simplified ACHF"))
         gt = QGridLayout(self.grp_tang)
-        gt.addWidget(QLabel("Arc de flou (°) :"), 0, 0)
+        gt.addWidget(QLabel(_("Blur arc (°):")), 0, 0)
         self.spn_arc = QDoubleSpinBox(); self.spn_arc.setRange(1.0, 45.0)
         self.spn_arc.setSingleStep(1.0); self.spn_arc.setValue(8.0)
-        self.spn_arc.setToolTip("Longueur d'arc du flou circulaire. Petit = détail "
-                                "fin ; grand = structures radiales larges.")
+        self.spn_arc.setToolTip(_("Arc length of the circular blur. Small = fine detail; large = wide radial "
+                                  "structures."))
         gt.addWidget(self.spn_arc, 0, 1)
-        gt.addWidget(QLabel("Force :"), 1, 0)
+        gt.addWidget(QLabel(_("Strength:")), 1, 0)
         self.spn_tstrength = QDoubleSpinBox(); self.spn_tstrength.setRange(0.1, 5.0)
         self.spn_tstrength.setSingleStep(0.1); self.spn_tstrength.setValue(1.0)
         gt.addWidget(self.spn_tstrength, 1, 1)
@@ -899,22 +895,22 @@ class CoronaWindow(QMainWindow):
         lv.addWidget(self.grp_tang)
 
         # ── Groupe MGN ────────────────────────────────────────────────────────
-        self.grp_mgn = QGroupBox("MGN — Multi-Scale Gaussian Normalization")
+        self.grp_mgn = QGroupBox(_("MGN — Multi-Scale Gaussian Normalization"))
         g = QGridLayout(self.grp_mgn)
-        g.addWidget(QLabel("Échelles :"), 0, 0)
+        g.addWidget(QLabel(_("Scales:")), 0, 0)
         self.cmb_scales = QComboBox()
-        self.cmb_scales.addItems(list(SCALE_PRESETS.keys()))
+        self.cmb_scales.addItems([_(k) for k in SCALE_PRESETS])
         self.cmb_scales.setCurrentIndex(1)
         g.addWidget(self.cmb_scales, 0, 1)
-        g.addWidget(QLabel("Contraste k :"), 1, 0)
+        g.addWidget(QLabel(_("Contrast k:")), 1, 0)
         self.spn_k = QDoubleSpinBox(); self.spn_k.setRange(0.1, 3.0)
         self.spn_k.setSingleStep(0.1); self.spn_k.setValue(0.7)
         g.addWidget(self.spn_k, 1, 1)
-        g.addWidget(QLabel("Gamma global :"), 2, 0)
+        g.addWidget(QLabel(_("Global gamma:")), 2, 0)
         self.spn_gamma = QDoubleSpinBox(); self.spn_gamma.setRange(1.0, 6.0)
         self.spn_gamma.setSingleStep(0.1); self.spn_gamma.setValue(3.2)
         g.addWidget(self.spn_gamma, 2, 1)
-        g.addWidget(QLabel("Global ↔ détail (h) :"), 3, 0)
+        g.addWidget(QLabel(_("Global ↔ detail (h):")), 3, 0)
         self.spn_h = QDoubleSpinBox(); self.spn_h.setRange(0.0, 1.0)
         self.spn_h.setSingleStep(0.05); self.spn_h.setValue(0.7)
         g.addWidget(self.spn_h, 3, 1)
@@ -922,72 +918,71 @@ class CoronaWindow(QMainWindow):
         lv.addWidget(self.grp_mgn)
 
         # ── Commun ────────────────────────────────────────────────────────────
-        grp_com = QGroupBox("Commun")
+        grp_com = QGroupBox(_("Common"))
         gco = QGridLayout(grp_com)
-        gco.addWidget(QLabel("Réduction du bruit :"), 0, 0)
+        gco.addWidget(QLabel(_("Noise reduction:")), 0, 0)
         self.spn_denoise = QDoubleSpinBox(); self.spn_denoise.setRange(0.0, 10.0)
         self.spn_denoise.setSingleStep(0.5); self.spn_denoise.setValue(2.0)
-        self.spn_denoise.setToolTip("Plancher de bruit (× σ estimé). 0 = aucun ; "
-                                    "plus haut = moins de grain dans les zones plates.")
+        self.spn_denoise.setToolTip(_("Noise floor (× estimated σ). 0 = none; higher = less grain in flat areas."))
         gco.addWidget(self.spn_denoise, 0, 1)
-        gco.addWidget(QLabel("Coude hautes lumières :"), 1, 0)
+        gco.addWidget(QLabel(_("Highlight knee:")), 1, 0)
         self.spn_knee = QDoubleSpinBox(); self.spn_knee.setRange(0.50, 1.0)
         self.spn_knee.setSingleStep(0.05); self.spn_knee.setDecimals(2)
         self.spn_knee.setValue(0.85)
         self.spn_knee.setToolTip(
-            "Compression douce des hautes lumières au lieu de l'écrêtage.\n"
-            "Plus bas = couronne interne moins cramée (0,75 supprime\n"
-            "totalement l'écrêtage). 1,00 = ancien comportement.\n"
-            "Sans effet en mode Détail tangentiel (tonalité déjà préservée).")
+            _("Soft compression of the highlights instead of clipping.\n"
+              "Lower = inner corona less burnt (0.75 removes\n"
+              "clipping altogether). 1.00 = old behaviour.\n"
+              "No effect in Tangential detail mode (tone already preserved)."))
         gco.addWidget(self.spn_knee, 1, 1)
-        gco.addWidget(QLabel("Neutraliser la couronne :"), 2, 0)
+        gco.addWidget(QLabel(_("Neutralise the corona:")), 2, 0)
         self.spn_neutral = QDoubleSpinBox(); self.spn_neutral.setRange(0.0, 1.0)
         self.spn_neutral.setSingleStep(0.1); self.spn_neutral.setValue(0.0)
         self.spn_neutral.setToolTip(
-            "0 = les couleurs de l'image sont conservées (réglage par défaut).\n"
-            "Au-delà, on désature la couronne, physiquement BLANCHE, en préservant\n"
-            "le rouge Hα : cela maximise le RAPPORT de saturation avec les\n"
-            "protubérances, mais efface toute autre nuance de la couronne.\n"
-            "1 = couronne parfaitement neutre.")
+            _("0 = the image colours are kept (default setting).\n"
+              "Beyond that, the corona — physically WHITE — is desaturated while\n"
+              "preserving the Hα red: this maximises the saturation CONTRAST with the\n"
+              "prominences, but erases any other nuance of the corona.\n"
+              "1 = perfectly neutral corona."))
         gco.addWidget(self.spn_neutral, 2, 1)
-        self.chk_wb = QCheckBox("Retirer la dominante (balance des blancs)")
+        self.chk_wb = QCheckBox(_("Remove the colour cast (white balance)"))
         self.chk_wb.setChecked(True)
-        self.chk_wb.setToolTip("Égalise les canaux sur la couronne, en excluant les "
-                               "pixels rouges pour ne pas blanchir les protubérances.")
+        self.chk_wb.setToolTip(_("Equalises the channels on the corona, excluding red pixels so as not to whiten the "
+                                 "prominences."))
         gco.addWidget(self.chk_wb, 3, 0, 1, 2)
         self.cmb_disc = QComboBox()
-        self.cmb_disc.addItem("Disque : image d'origine (non traité)", "orig")
-        self.cmb_disc.addItem("Disque : au niveau du fond", "fond")
-        self.cmb_disc.addItem("Disque : noir pur", "noir")
+        self.cmb_disc.addItem(_("Disc: original image (untouched)"), "orig")
+        self.cmb_disc.addItem(_("Disc: at background level"), "fond")
+        self.cmb_disc.addItem(_("Disc: pure black"), "noir")
         self.cmb_disc.setToolTip(
-            "Ce que devient l'intérieur du disque lunaire (bord net sur le cercle).\n"
-            "• Image d'origine : le traitement ne s'applique qu'à l'extérieur ;\n"
-            "  le disque garde le HDR, sans rien d'ajouté.\n"
-            "• Au niveau du fond : gris uniforme — la Lune est silhouettée.\n"
-            "• Noir pur : comportement brut des méthodes radiales ; ce noir\n"
-            "  absolu capte le regard au détriment de la couronne.")
+            _("What the inside of the lunar disc becomes (sharp edge on the circle).\n"
+              "• Original image: the processing applies only outside;\n"
+              "  the disc keeps the HDR, with nothing added.\n"
+              "• Background level: uniform grey — the Moon is silhouetted.\n"
+              "• Pure black: raw behaviour of the radial methods; this\n"
+              "  absolute black draws the eye at the expense of the corona."))
         gco.addWidget(self.cmb_disc, 4, 0, 1, 2)
-        self.chk_color = QCheckBox("Préserver la couleur")
+        self.chk_color = QCheckBox(_("Preserve colour"))
         self.chk_color.setChecked(True)
         gco.addWidget(self.chk_color, 5, 0, 1, 2)
         lv.addWidget(grp_com)
 
-        hint = QLabel("Centre = clic-glissé · Maj+molette = rayon lunaire · Ctrl+molette = "
-                      "rayon max. Tangentiel = affûter les structures radiales.")
+        hint = QLabel(_("Centre = click-drag · Shift+wheel = lunar radius · Ctrl+wheel = max radius. "
+                        "Tangential = sharpen the radial structures."))
         hint.setWordWrap(True); hint.setStyleSheet("font-size:8pt; color:#888;")
         lv.addWidget(hint)
 
         lv.addStretch()
-        self.btn_apply = QPushButton("▶  Appliquer"); self.btn_apply.setObjectName("BtnGo")
+        self.btn_apply = QPushButton(_("▶  Apply")); self.btn_apply.setObjectName("BtnGo")
         self.btn_apply.clicked.connect(self._apply)
         lv.addWidget(self.btn_apply)
-        self.btn_save = QPushButton("Enregistrer + charger dans Siril")
+        self.btn_save = QPushButton(_("Save + load in Siril"))
         self.btn_save.setEnabled(False); self.btn_save.clicked.connect(self._save_load)
         lv.addWidget(self.btn_save)
-        self.btn_abort = QPushButton("⏹  Arrêter"); self.btn_abort.setEnabled(False)
-        self.btn_abort.setToolTip("Interrompt le filtre en cours. La réponse n'est pas\n"
-                                  "instantanée : les filtres sont vectorisés, l'arrêt est\n"
-                                  "examiné entre deux opérations, pas au milieu de l'une.")
+        self.btn_abort = QPushButton(_("⏹  Stop")); self.btn_abort.setEnabled(False)
+        self.btn_abort.setToolTip(_("Interrupts the filter in progress. The response is not\n"
+                                    "instantaneous: the filters are vectorised, the stop is\n"
+                                    "checked between two operations, not in the middle of one."))
         self.btn_abort.clicked.connect(self._abort)
         lv.addWidget(self.btn_abort)
         h.addWidget(left)
@@ -1020,21 +1015,21 @@ class CoronaWindow(QMainWindow):
         # les réglages du tangentiel et le groupe « Centre ».
         self.cmb_method.setCurrentIndex(2)
 
-        self.statusBar().showMessage("Chargement…")
+        self.statusBar().showMessage(_("Loading…"))
 
     # =========================================================================
     #  Image
     # =========================================================================
     def _load_image(self, path=None):
-        self.statusBar().showMessage("Chargement de l'image…")
+        self.statusBar().showMessage(_("Loading the image…"))
         self._loader = ImageLoadWorker(self.siril, path if isinstance(path, str) else None)
         self._loader.done.connect(self._on_image)
         self._loader.error.connect(lambda e: self._log(f"✗ {e}"))
         self._loader.start()
 
     def _open_file(self):
-        f, _ = QFileDialog.getOpenFileName(self, "Ouvrir un FITS", os.getcwd(),
-                                           "FITS (*.fit *.fits *.fts *.FIT *.FITS *.FTS)")
+        f, __ = QFileDialog.getOpenFileName(self, _("Open a FITS"), os.getcwd(),
+                                           _("FITS (*.fit *.fits *.fts *.FIT *.FITS *.FTS)"))
         if f:
             self._load_image(f)
 
@@ -1044,17 +1039,16 @@ class CoronaWindow(QMainWindow):
         self._H, self._W = H, W
         self.btn_save.setEnabled(False)
         self._show(autostretch_display(data))
-        kind = "couleur" if data.ndim == 3 else "mono"
-        self.lbl_img.setText(f"{W}×{H} px · {kind}")
-        self._log(f"Image {W}×{H} ({kind}) chargée.")
+        kind = _("colour") if data.ndim == 3 else "mono"
+        self.lbl_img.setText(_("{W}×{H} px · {kind}").format(W=W, H=H, kind=kind))
+        self._log(_("Image {W}×{H} ({kind}) loaded.").format(W=W, H=H, kind=kind))
         if not self._center_from_header():
             self._auto_center()
         bp = getattr(self._loader, "bitpix", None)
         if bp in (8, 16):
-            self._log("⚠ Image reçue en entiers 16 bits : la couronne faible n'a "
-                      "que peu de niveaux → postérisation possible. Passez Siril "
-                      "en 32 bits (commande set32bits) puis rechargez, ou ouvrez "
-                      "directement le FITS 32 bits de FusionHDR via « Fichier… ».")
+            self._log(_("⚠ Image received as 16-bit integers: the faint corona has few levels → possible "
+                        "posterisation. Switch Siril to 32 bits (set32bits command) then reload, or open "
+                        "FusionHDR's 32-bit FITS directly via “File…”."))
 
     def _show(self, disp):
         pm = to_pixmap(disp)
@@ -1093,17 +1087,16 @@ class CoronaWindow(QMainWindow):
             return False
         cx, cy, r = m
         if not (0 <= cx < self._W and 0 <= cy < self._H and 2 < r < max(self._H, self._W)):
-            self._log(f"⚠ Cercle de l'en-tête hors cadre ({cx:.0f},{cy:.0f} r={r:.0f}) "
-                      f"— image recadrée depuis l'alignement ? Détection lancée.")
+            self._log(_("⚠ Header circle outside the frame ({cx:.0f},{cy:.0f} r={r:.0f}) — image cropped "
+                        "since the alignment? Detection started.").format(cx=cx, cy=cy, r=r))
             return False
         self.cx, self.cy = float(cx), float(cy)
         self.spn_lunar.blockSignals(True)
         self.spn_lunar.setValue(int(round(r)))
         self.spn_lunar.blockSignals(False)
-        self.lbl_center.setText(f"centre : ({self.cx:.0f}, {self.cy:.0f})  ·  en-tête")
-        self._log(f"✓ Cercle lunaire lu dans l'en-tête (EclipseHDR-2-Align) : "
-                  f"({self.cx:.0f}, {self.cy:.0f}), rayon {r:.0f} px. "
-                  f"Aucune détection nécessaire.")
+        self.lbl_center.setText(_("centre: ({cx:.0f}, {cy:.0f})  ·  header").format(cx=self.cx, cy=self.cy))
+        self._log(_("✓ Lunar circle read from the header (EclipseHDR-2-Align): ({cx:.0f}, {cy:.0f}), "
+                    "radius {r:.0f} px. No detection needed.").format(cx=self.cx, cy=self.cy, r=r))
         self._draw_overlay()
         return True
 
@@ -1117,21 +1110,20 @@ class CoronaWindow(QMainWindow):
             self.spn_lunar.blockSignals(True)
             self.spn_lunar.setValue(int(round(r)))
             self.spn_lunar.blockSignals(False)
-            self._log(f"Centre détecté : ({self.cx:.0f}, {self.cy:.0f}), rayon {r:.0f} px.")
+            self._log(_("Centre detected: ({cx:.0f}, {cy:.0f}), radius {r:.0f} px.").format(cx=self.cx, cy=self.cy, r=r))
         else:
             self.cx, self.cy = self._W / 2.0, self._H / 2.0
-            self._log("⚠ Disque non détecté — centre placé au milieu. "
-                      "Ajustez au clic-glissé et Maj+molette, ou mieux : refaites "
-                      "passer le HDR par Align ☾ puis FusionHDR, qui "
-                      "inscrivent le cercle dans l'en-tête.")
-        self.lbl_center.setText(f"centre : ({self.cx:.0f}, {self.cy:.0f})")
+            self._log(_("⚠ Disc not detected — centre placed in the middle. Adjust with click-drag and "
+                        "Shift+wheel, or better: run the HDR through Align ☾ then FusionHDR again, which "
+                        "write the circle to the header."))
+        self.lbl_center.setText(_("centre: ({cx:.0f}, {cy:.0f})").format(cx=self.cx, cy=self.cy))
         self._draw_overlay()
 
     def _on_center_at(self, sx, sy):
         if self.data is None:
             return
         self.cx = float(sx); self.cy = float(self._H - 1 - sy)
-        self.lbl_center.setText(f"centre : ({self.cx:.0f}, {self.cy:.0f})")
+        self.lbl_center.setText(_("centre: ({cx:.0f}, {cy:.0f})").format(cx=self.cx, cy=self.cy))
         self._draw_overlay()
 
     def _on_radius_delta(self, direction):
@@ -1176,7 +1168,7 @@ class CoronaWindow(QMainWindow):
     # =========================================================================
     def _apply(self):
         if self.data is None:
-            self._log("Aucune image.")
+            self._log(_("No image."))
             return
         method = ("fnrgf", "mgn", "tangential")[self.cmb_method.currentIndex()]
         params = {
@@ -1188,7 +1180,7 @@ class CoronaWindow(QMainWindow):
             "disc_mode":  self.cmb_disc.currentData(),
             "color":   self.chk_color.isChecked(),
             # MGN
-            "scales": SCALE_PRESETS[self.cmb_scales.currentText()],
+            "scales": list(SCALE_PRESETS.values())[self.cmb_scales.currentIndex()],
             "k":      self.spn_k.value(),
             "gamma":  self.spn_gamma.value(),
             "h":      self.spn_h.value(),
@@ -1206,16 +1198,11 @@ class CoronaWindow(QMainWindow):
         self.btn_save.setEnabled(False)
         self.prog.setValue(0)
         if method == "fnrgf":
-            self._log(f"━━ FNRGF (centre {self.cx:.0f},{self.cy:.0f}, "
-                      f"rayon {self.spn_lunar.value()}, ordre {self.spn_order.value()}, "
-                      f"lissage {self.spn_rsmooth.value():.0f})")
+            self._log(_("━━ FNRGF (centre {cx:.0f},{cy:.0f}, radius {v2}, order {v3}, smoothing {v4:.0f})").format(cx=self.cx, cy=self.cy, v2=self.spn_lunar.value(), v3=self.spn_order.value(), v4=self.spn_rsmooth.value()))
         elif method == "tangential":
-            self._log(f"━━ Détail tangentiel (centre {self.cx:.0f},{self.cy:.0f}, "
-                      f"arc {self.spn_arc.value():.0f}°, "
-                      f"force {self.spn_tstrength.value():.1f})")
+            self._log(_("━━ Tangential detail (centre {cx:.0f},{cy:.0f}, arc {v2:.0f}°, strength {v3:.1f})").format(cx=self.cx, cy=self.cy, v2=self.spn_arc.value(), v3=self.spn_tstrength.value()))
         else:
-            self._log(f"━━ MGN (échelles {self.cmb_scales.currentText()}, "
-                      f"k={params['k']:.2g}, γ={params['gamma']:.2g}, h={params['h']:.2g})")
+            self._log(_("━━ MGN (scales {v0}, k={k:.2g}, γ={gamma:.2g}, h={h:.2g})").format(v0=self.cmb_scales.currentText(), k=params['k'], gamma=params['gamma'], h=params['h']))
         self.btn_abort.setEnabled(True)
         self._worker = CoronaWorker(self.data, params)
         self._worker.progress.connect(lambda v, m: (self.prog.setValue(v), self._log(m)))
@@ -1230,38 +1217,38 @@ class CoronaWindow(QMainWindow):
         if self._worker and self._worker.isRunning():
             self._worker.abort()
             self.btn_abort.setEnabled(False)
-            self._log("⏹ Arrêt demandé — fin de l'opération en cours…")
+            self._log(_("⏹ Stop requested — finishing the current operation…"))
 
     def _on_worker_finished(self):
         self.btn_apply.setEnabled(True)
         self.btn_abort.setEnabled(False)
         if self._worker is not None and getattr(self._worker, "_abort", False):
             self.prog.setValue(0)
-            self._log("⏹ Traitement interrompu — l'image précédente est conservée.")
+            self._log(_("⏹ Processing interrupted — the previous image is kept."))
 
     def _on_done(self, result):
         self.result = result
         self.btn_apply.setEnabled(True)
         self.btn_save.setEnabled(True)
         self._show(autostretch_display(result))
-        self._log("✓ Traitement appliqué. Ajustez ou enregistrez (puis GHS dans Siril).")
+        self._log(_("✓ Processing applied. Adjust or save (then GHS in Siril)."))
 
     def _save_load(self):
         if self.result is None:
             return
         default = str(Path(os.getcwd()) / "corona.fit")   # répertoire de travail de Siril
-        f, _ = QFileDialog.getSaveFileName(self, "Enregistrer", default, "FITS (*.fit *.fits)")
+        f, __ = QFileDialog.getSaveFileName(self, _("Save"), default, _("FITS (*.fit *.fits)"))
         if not f:
             return
         try:
             save_fits(self.result, f)
-            self._log(f"✓ Enregistré : {f}")
+            self._log(_("✓ Saved: {f}").format(f=f))
             try:
                 self.siril.cmd(f'load "{Path(f).with_suffix("")}"')   # guillemets : espaces
-                self.siril.log(f"Corona — résultat chargé : {Path(f).name}")
-                self._log("✓ Chargé dans Siril.")
+                self.siril.log(_("Corona — result loaded: {name}").format(name=Path(f).name))
+                self._log(_("✓ Loaded in Siril."))
             except Exception:
-                self._log("✓ Enregistré (chargez-le manuellement).")
+                self._log(_("✓ Saved (load it manually)."))
         except Exception as e:
             self._log(f"✗ {e}")
 
@@ -1294,6 +1281,296 @@ class CoronaWindow(QMainWindow):
         super().closeEvent(event)
 
 
+# ═══════════════════════════════════════════════════════════════════════════
+#  Internationalisation / Internationalization
+#
+#  English is the default language. French is built in (_FR below). Any other
+#  language is read from a "<this script's name>.<lang>.json" file placed next
+#  to the script: a {"English text": "translation"} map (see
+#  tools/i18n_template.py to generate a template). The language is the one of
+#  Siril (Preferences → General → Language); the environment variable
+#  ECLIPSEHDR_LANG (e.g. "fr", "de", "pt_BR") overrides it. A missing entry
+#  or file simply leaves the English text.
+# ═══════════════════════════════════════════════════════════════════════════
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+_FR = {
+    "MGN — scale {sgm:g} px":
+        "MGN — échelle {sgm:g} px",
+    "FNRGF — azimuthal Fourier series…":
+        "FNRGF — séries de Fourier azimutales…",
+    "FNRGF — done.":
+        "FNRGF — fini.",
+    "Tangential detail — polar space…":
+        "Détail tangentiel — espace polaire…",
+    "Tangential detail — done.":
+        "Détail tangentiel — fini.",
+    "Neutralising the corona…":
+        "Neutralisation de la couronne…",
+    "Corona neutralised (R/G/B balance ×{v0:.3f}/{v1:.3f}/{v2:.3f}).":
+        "Couronne neutralisée (balance R/V/B ×{v0:.3f}/{v1:.3f}/{v2:.3f}).",
+    "Normalising…":
+        "Normalisation…",
+    "Lunar disc brought back to the sky-background level ({lvl:.4f}).":
+        "Disque lunaire ramené au niveau du fond de ciel ({lvl:.4f}).",
+    "Lunar disc left as is (original image).":
+        "Disque lunaire laissé tel quel (image d'origine).",
+    "Done.":
+        "Terminé.",
+    "Fit image to window":
+        "Ajuster l'image à la fenêtre",
+    "Actual size: one image pixel = one screen pixel":
+        "Taille réelle : un pixel image = un pixel écran",
+    "Zoom in":
+        "Zoom avant",
+    "Zoom out":
+        "Zoom arrière",
+    "EclipseHDR 4 · Corona — tangential detail — v{VERSION}":
+        "EclipseHDR 4 · Corona — détail tangentiel — v{VERSION}",
+    "⟳ Siril image":
+        "⟳ Image Siril",
+    "File…":
+        "Fichier…",
+    "Method:":
+        "Méthode :",
+    "FNRGF (adjustable)":
+        "FNRGF (réglable)",
+    "MGN (multi-scale)":
+        "MGN (multi-échelle)",
+    "Tangential detail (ACHF)":
+        "Détail tangentiel (ACHF)",
+    "Centre — FNRGF / tangential":
+        "Centre — FNRGF / tangentiel",
+    "◎ Detect the centre":
+        "◎ Détecter le centre",
+    "First reads the circle written to the header by EclipseHDR-2-Align (via FusionHDR); failing that, detects it on the image.":
+        "Reprend d'abord le cercle inscrit dans l'en-tête par EclipseHDR-2-Align (via FusionHDR) ; à défaut, le détecte sur l'image.",
+    "centre: —":
+        "centre : —",
+    "Lunar radius (px):":
+        "Rayon lunaire (px) :",
+    "Max corona radius (px):":
+        "Rayon max couronne (px) :",
+    "0 = no limit. Otherwise everything beyond this radius goes black (removes the noisy corners).":
+        "0 = pas de limite. Sinon, tout au-delà de ce rayon passe en noir (supprime les coins bruités).",
+    "FNRGF — azimuthal Fourier series":
+        "FNRGF — séries de Fourier azimutales",
+    "Fourier order:":
+        "Ordre Fourier :",
+    "Low (2–4) = large structures, natural look; high (12–20) = very flattened, fine detail, removes the lobes.":
+        "Faible (2–4) = grandes structures, rendu naturel ; élevé (12–20) = très aplati, détail fin, supprime les lobes.",
+    "Radial smoothing:":
+        "Lissage radial :",
+    "Tangential detail — simplified ACHF":
+        "Détail tangentiel — ACHF simplifié",
+    "Blur arc (°):":
+        "Arc de flou (°) :",
+    "Arc length of the circular blur. Small = fine detail; large = wide radial structures.":
+        "Longueur d'arc du flou circulaire. Petit = détail fin ; grand = structures radiales larges.",
+    "Strength:":
+        "Force :",
+    "Scales:":
+        "Échelles :",
+    "Contrast k:":
+        "Contraste k :",
+    "Global gamma:":
+        "Gamma global :",
+    "Global ↔ detail (h):":
+        "Global ↔ détail (h) :",
+    "Common":
+        "Commun",
+    "Noise reduction:":
+        "Réduction du bruit :",
+    "Noise floor (× estimated σ). 0 = none; higher = less grain in flat areas.":
+        "Plancher de bruit (× σ estimé). 0 = aucun ; plus haut = moins de grain dans les zones plates.",
+    "Highlight knee:":
+        "Coude hautes lumières :",
+    "Soft compression of the highlights instead of clipping.\nLower = inner corona less burnt (0.75 removes\nclipping altogether). 1.00 = old behaviour.\nNo effect in Tangential detail mode (tone already preserved).":
+        "Compression douce des hautes lumières au lieu de l'écrêtage.\nPlus bas = couronne interne moins cramée (0,75 supprime\ntotalement l'écrêtage). 1,00 = ancien comportement.\nSans effet en mode Détail tangentiel (tonalité déjà préservée).",
+    "Neutralise the corona:":
+        "Neutraliser la couronne :",
+    "0 = the image colours are kept (default setting).\nBeyond that, the corona — physically WHITE — is desaturated while\npreserving the Hα red: this maximises the saturation CONTRAST with the\nprominences, but erases any other nuance of the corona.\n1 = perfectly neutral corona.":
+        "0 = les couleurs de l'image sont conservées (réglage par défaut).\nAu-delà, on désature la couronne, physiquement BLANCHE, en préservant\nle rouge Hα : cela maximise le RAPPORT de saturation avec les\nprotubérances, mais efface toute autre nuance de la couronne.\n1 = couronne parfaitement neutre.",
+    "Remove the colour cast (white balance)":
+        "Retirer la dominante (balance des blancs)",
+    "Equalises the channels on the corona, excluding red pixels so as not to whiten the prominences.":
+        "Égalise les canaux sur la couronne, en excluant les pixels rouges pour ne pas blanchir les protubérances.",
+    "Disc: original image (untouched)":
+        "Disque : image d'origine (non traité)",
+    "Disc: at background level":
+        "Disque : au niveau du fond",
+    "Disc: pure black":
+        "Disque : noir pur",
+    "What the inside of the lunar disc becomes (sharp edge on the circle).\n• Original image: the processing applies only outside;\n  the disc keeps the HDR, with nothing added.\n• Background level: uniform grey — the Moon is silhouetted.\n• Pure black: raw behaviour of the radial methods; this\n  absolute black draws the eye at the expense of the corona.":
+        "Ce que devient l'intérieur du disque lunaire (bord net sur le cercle).\n• Image d'origine : le traitement ne s'applique qu'à l'extérieur ;\n  le disque garde le HDR, sans rien d'ajouté.\n• Au niveau du fond : gris uniforme — la Lune est silhouettée.\n• Noir pur : comportement brut des méthodes radiales ; ce noir\n  absolu capte le regard au détriment de la couronne.",
+    "Preserve colour":
+        "Préserver la couleur",
+    "Centre = click-drag · Shift+wheel = lunar radius · Ctrl+wheel = max radius. Tangential = sharpen the radial structures.":
+        "Centre = clic-glissé · Maj+molette = rayon lunaire · Ctrl+molette = rayon max. Tangentiel = affûter les structures radiales.",
+    "▶  Apply":
+        "▶  Appliquer",
+    "Save + load in Siril":
+        "Enregistrer + charger dans Siril",
+    "⏹  Stop":
+        "⏹  Arrêter",
+    "Interrupts the filter in progress. The response is not\ninstantaneous: the filters are vectorised, the stop is\nchecked between two operations, not in the middle of one.":
+        "Interrompt le filtre en cours. La réponse n'est pas\ninstantanée : les filtres sont vectorisés, l'arrêt est\nexaminé entre deux opérations, pas au milieu de l'une.",
+    "Loading…":
+        "Chargement…",
+    "Loading the image…":
+        "Chargement de l'image…",
+    "Open a FITS":
+        "Ouvrir un FITS",
+    "colour":
+        "couleur",
+    "Image {W}×{H} ({kind}) loaded.":
+        "Image {W}×{H} ({kind}) chargée.",
+    "⚠ Image received as 16-bit integers: the faint corona has few levels → possible posterisation. Switch Siril to 32 bits (set32bits command) then reload, or open FusionHDR's 32-bit FITS directly via “File…”.":
+        "⚠ Image reçue en entiers 16 bits : la couronne faible n'a que peu de niveaux → postérisation possible. Passez Siril en 32 bits (commande set32bits) puis rechargez, ou ouvrez directement le FITS 32 bits de FusionHDR via « Fichier… ».",
+    "⚠ Header circle outside the frame ({cx:.0f},{cy:.0f} r={r:.0f}) — image cropped since the alignment? Detection started.":
+        "⚠ Cercle de l'en-tête hors cadre ({cx:.0f},{cy:.0f} r={r:.0f}) — image recadrée depuis l'alignement ? Détection lancée.",
+    "centre: ({cx:.0f}, {cy:.0f})  ·  header":
+        "centre : ({cx:.0f}, {cy:.0f})  ·  en-tête",
+    "✓ Lunar circle read from the header (EclipseHDR-2-Align): ({cx:.0f}, {cy:.0f}), radius {r:.0f} px. No detection needed.":
+        "✓ Cercle lunaire lu dans l'en-tête (EclipseHDR-2-Align) : ({cx:.0f}, {cy:.0f}), rayon {r:.0f} px. Aucune détection nécessaire.",
+    "Centre detected: ({cx:.0f}, {cy:.0f}), radius {r:.0f} px.":
+        "Centre détecté : ({cx:.0f}, {cy:.0f}), rayon {r:.0f} px.",
+    "⚠ Disc not detected — centre placed in the middle. Adjust with click-drag and Shift+wheel, or better: run the HDR through Align ☾ then FusionHDR again, which write the circle to the header.":
+        "⚠ Disque non détecté — centre placé au milieu. Ajustez au clic-glissé et Maj+molette, ou mieux : refaites passer le HDR par Align ☾ puis FusionHDR, qui inscrivent le cercle dans l'en-tête.",
+    "centre: ({cx:.0f}, {cy:.0f})":
+        "centre : ({cx:.0f}, {cy:.0f})",
+    "No image.":
+        "Aucune image.",
+    "━━ FNRGF (centre {cx:.0f},{cy:.0f}, radius {v2}, order {v3}, smoothing {v4:.0f})":
+        "━━ FNRGF (centre {cx:.0f},{cy:.0f}, rayon {v2}, ordre {v3}, lissage {v4:.0f})",
+    "━━ Tangential detail (centre {cx:.0f},{cy:.0f}, arc {v2:.0f}°, strength {v3:.1f})":
+        "━━ Détail tangentiel (centre {cx:.0f},{cy:.0f}, arc {v2:.0f}°, force {v3:.1f})",
+    "━━ MGN (scales {v0}, k={k:.2g}, γ={gamma:.2g}, h={h:.2g})":
+        "━━ MGN (échelles {v0}, k={k:.2g}, γ={gamma:.2g}, h={h:.2g})",
+    "⏹ Stop requested — finishing the current operation…":
+        "⏹ Arrêt demandé — fin de l'opération en cours…",
+    "⏹ Processing interrupted — the previous image is kept.":
+        "⏹ Traitement interrompu — l'image précédente est conservée.",
+    "✓ Processing applied. Adjust or save (then GHS in Siril).":
+        "✓ Traitement appliqué. Ajustez ou enregistrez (puis GHS dans Siril).",
+    "Save":
+        "Enregistrer",
+    "✓ Saved: {f}":
+        "✓ Enregistré : {f}",
+    "Corona — result loaded: {name}":
+        "Corona — résultat chargé : {name}",
+    "✓ Loaded in Siril.":
+        "✓ Chargé dans Siril.",
+    "✓ Saved (load it manually).":
+        "✓ Enregistré (chargez-le manuellement).",
+    "Fine (tight detail)":
+        "Fin (détail serré)",
+    "Standard":
+        "Standard",
+    "Wide (large structures)":
+        "Large (grandes structures)",
+}
+
+_CATALOG = {}
+_LANG = "en"
+
+
+def _(text):
+    """Translate a UI text (English source text → current language)."""
+    return _CATALOG.get(text, text)
+
+
+def _placeholders(text):
+    import string
+    try:
+        return sorted({f[1] for f in string.Formatter().parse(text) if f[1] is not None})
+    except ValueError:
+        return None
+
+
+def _system_language():
+    """Language of the operating system (used when Siril is set to 'system')."""
+    import locale
+    try:
+        code = (locale.getlocale()[0] or "")
+    except Exception:
+        code = ""
+    if not code:
+        code = os.environ.get("LC_ALL") or os.environ.get("LANG") or ""
+    if not code and sys.platform == "darwin":
+        try:
+            code = subprocess.run(["defaults", "read", "-g", "AppleLocale"],
+                                  capture_output=True, text=True, timeout=3).stdout.strip()
+        except Exception:
+            code = ""
+    if not code and sys.platform.startswith("win"):
+        try:
+            import ctypes
+            code = locale.windows_locale.get(
+                ctypes.windll.kernel32.GetUserDefaultUILanguage(), "")
+        except Exception:
+            code = ""
+    return code
+
+
+def _detect_language(siril=None):
+    """Language code: ECLIPSEHDR_LANG > Siril (core.lang) > system. Lower case, 'fr' or 'pt_br'."""
+    lang = os.environ.get("ECLIPSEHDR_LANG", "").strip()
+    if not lang and siril is not None:
+        try:
+            lang = str(siril.get_siril_config("core", "lang") or "").strip()
+        except Exception:
+            lang = ""
+        if not lang:                     # secours : lire le fichier de configuration de Siril
+            try:
+                import configparser
+                cfgdir = Path(siril.get_siril_configdir())
+                inis = sorted(cfgdir.glob("config*.ini"), key=lambda p: p.stat().st_mtime, reverse=True)
+                if inis:
+                    cp = configparser.ConfigParser(interpolation=None)
+                    cp.read(inis[0], encoding="utf-8")
+                    lang = cp.get("core", "lang", fallback="").strip()
+            except Exception:
+                lang = ""
+    if not lang:
+        lang = _system_language()
+    return lang.replace("-", "_").split(".")[0].split("@")[0].lower()
+
+
+def set_language(siril=None, lang=None):
+    """Select the UI language. Returns the code actually used ('en' if none)."""
+    global _CATALOG, _LANG
+    _CATALOG, _LANG = {}, "en"
+    code = (lang or _detect_language(siril) or "en").replace("-", "_").lower()
+    candidates = [code] + ([code.split("_")[0]] if "_" in code else [])
+    here = Path(__file__).resolve()
+    files = {}
+    for f in here.parent.glob(here.stem + ".*.json"):
+        files[f.name[len(here.stem) + 1:-5].replace("-", "_").lower()] = f
+    for cand in candidates:
+        if cand in ("en", ""):
+            return _LANG
+        cat = dict(_FR) if cand == "fr" else {}
+        if cand in files:
+            try:
+                data = json.loads(files[cand].read_text(encoding="utf-8"))
+                for k, v in data.items():
+                    if isinstance(v, str) and v and _placeholders(k) == _placeholders(v):
+                        cat[k] = v
+                    elif isinstance(v, str) and v:
+                        print(f"[i18n] {files[cand].name}: placeholders differ, entry ignored: {k[:50]!r}")
+            except Exception as e:
+                print(f"[i18n] {files[cand].name}: {e}")
+        if cat:
+            _CATALOG, _LANG = cat, cand
+            return _LANG
+    return _LANG
+
+
 def main():
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
@@ -1301,7 +1578,8 @@ def main():
     try:
         siril.connect()
     except Exception as e:
-        print(f"Avertissement : connexion Siril impossible ({e}).")
+        print(f"Warning: cannot connect to Siril ({e}).")
+    set_language(siril)
     win = CoronaWindow(siril)
     win.show()
     app.exec()

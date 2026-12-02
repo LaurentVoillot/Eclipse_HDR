@@ -53,7 +53,7 @@ import html
 try:
     import sirilpy as s
 except ImportError:
-    print("Erreur : module sirilpy introuvable.")
+    print("Error: sirilpy module not found.")
     sys.exit(1)
 
 s.ensure_installed("numpy", "astropy", "scipy", "opencv-python", "PyQt6")
@@ -184,17 +184,16 @@ def save_fits(data, hdr, path, moon=None):
 
     `moon` = (cx, cy, r) APRÈS recalage : écrit MOONX/MOONY/MOONR dans
     l'en-tête. Le cercle voyage ainsi avec la donnée, mesuré sur l'image brute
-    au moment du recalage. EclipseHDR-5-Composite les relit sur les poses alignées.
-    (FusionHDR ne les recopie pas dans le HDR et Corona redétecte le disque :
-    la chaîne s'arrête donc aux poses alignées.)"""
+    au moment du recalage. EclipseHDR-3-FusionHDR les relit sur les poses alignées
+    et les recopie dans le HDR, d'où EclipseHDR-4-Corona les reprend."""
     out = np.asarray(data, dtype=np.float32)
     h = hdr.copy()
     for kw in ("BZERO", "BSCALE", "BLANK", "DATAMAX", "DATAMIN"):
         h.remove(kw, ignore_missing=True)
     if moon is not None:
-        h["MOONX"] = (float(moon[0]), "px, centre Lune (EclipseHDR-2-Align)")
-        h["MOONY"] = (float(moon[1]), "px, centre Lune (EclipseHDR-2-Align)")
-        h["MOONR"] = (float(moon[2]), "px, rayon Lune (EclipseHDR-2-Align)")
+        h["MOONX"] = (float(moon[0]), "px, Moon centre (EclipseHDR-2-Align)")
+        h["MOONY"] = (float(moon[1]), "px, Moon centre (EclipseHDR-2-Align)")
+        h["MOONR"] = (float(moon[2]), "px, Moon radius (EclipseHDR-2-Align)")
     fits.PrimaryHDU(out, header=h).writeto(path, overwrite=True)
 
 def fits_full_scale(path, dmax):
@@ -381,8 +380,8 @@ def build_maps(shape, aps, dxs, dys, valid, gdx, gdy, grid_sigma=0.75):
     bilinéairement en pleine résolution (extrapolation constante aux bords).
     """
     H, W = shape
-    ys = sorted({cy for cy, _ in aps})
-    xs = sorted({cx for _, cx in aps})
+    ys = sorted({cy for cy, __ in aps})
+    xs = sorted({cx for __, cx in aps})
     iy = {v: i for i, v in enumerate(ys)}
     ix = {v: i for i, v in enumerate(xs)}
     gh, gw = len(ys), len(xs)
@@ -448,11 +447,11 @@ def mp_maps(ref, mov, aps, box, max_local, hann, n_pass=2, grid_sigma=0.75):
     cartes sont COMPOSÉES → l'image finale n'est rééchantillonnée qu'une fois.
     Retourne (map_x, map_y, gdx, gdy, n_valid, n_aps)."""
     H, W = ref.shape
-    gdx, gdy, _ = global_shift(ref, mov, hann)
+    gdx, gdy, __ = global_shift(ref, mov, hann)
     dxs, dys, valid = ap_shifts(ref, mov, aps, box, gdx, gdy, max_local)
     map_x, map_y = build_maps((H, W), aps, dxs, dys, valid, gdx, gdy, grid_sigma)
     n_valid = int(valid.sum())
-    for _ in range(max(0, n_pass - 1)):
+    for __ in range(max(0, n_pass - 1)):
         mov_w = cv2.remap(mov, map_x, map_y, cv2.INTER_CUBIC,
                           borderMode=cv2.BORDER_REPLICATE)
         rdx, rdy, rvalid = ap_shifts(ref, mov_w, aps, box, 0.0, 0.0, max_local)
@@ -482,7 +481,7 @@ def _fit_circle_kasa(pts):
     x = pts[:, 0]; y = pts[:, 1]
     A = np.column_stack([x, y, np.ones(len(x))])
     b = x * x + y * y
-    sol, *_ = np.linalg.lstsq(A, b, rcond=None)
+    sol, *__ = np.linalg.lstsq(A, b, rcond=None)
     cx = sol[0] / 2.0; cy = sol[1] / 2.0
     return cx, cy, float(np.sqrt(max(sol[2] + cx * cx + cy * cy, 0.0)))
 
@@ -553,7 +552,7 @@ def detect_moon(lum, seed=42):
         pts = pts[rng.choice(len(pts), 3000, replace=False)]
     rmin, rmax = 0.04 * min(H, W), 0.49 * min(H, W)
     best_n, best = 0, None
-    for _ in range(1500):
+    for __ in range(1500):
         i = rng.choice(len(pts), 3, replace=False)
         c = _circumcircle(pts[i[0]], pts[i[1]], pts[i[2]])
         if not c:
@@ -568,7 +567,7 @@ def detect_moon(lum, seed=42):
     if best is None:
         return None
     cx, cy, r = best
-    for _ in range(2):
+    for __ in range(2):
         d = np.abs(np.hypot(pts[:, 0] - cx, pts[:, 1] - cy) - r)
         inl = pts[d < 3.0]
         if len(inl) < 10:
@@ -585,7 +584,7 @@ def _ransac_circle(pts, rmin, rmax, tol=2.0, iters=2000, seed=0):
     rng = np.random.default_rng(seed)
     best_n, best = 0, None
     n_pts = len(pts)
-    for _ in range(iters):
+    for __ in range(iters):
         i = rng.choice(n_pts, 3, replace=False)
         c = _circumcircle(pts[i[0]], pts[i[1]], pts[i[2]])
         if not c or not (rmin <= c[2] <= rmax):
@@ -597,7 +596,7 @@ def _ransac_circle(pts, rmin, rmax, tol=2.0, iters=2000, seed=0):
     if best is None:
         return None, None
     c = best
-    for _ in range(3):                       # affinage moindres carrés (Kåsa)
+    for __ in range(3):                       # affinage moindres carrés (Kåsa)
         d = np.abs(np.hypot(pts[:, 0] - c[0], pts[:, 1] - c[1]) - c[2])
         inl = pts[d < 3.0]
         if len(inl) < 10:
@@ -730,7 +729,7 @@ class RefLoadWorker(QThread):
     def run(self):
         files = self.files
         if not files:
-            self.error.emit("Aucun fichier dans la séquence.")
+            self.error.emit(_("No file in the sequence."))
             return
         n = len(files)
         if self.mode == "first":
@@ -745,22 +744,22 @@ class RefLoadWorker(QThread):
                 if self._abort:
                     return
                 try:
-                    data, _ = load_fits(path)
+                    data, __ = load_fits(path)
                     score = estimate_sharpness(to_lum(data))
                     if score > best:
                         best, best_idx = score, i
                 except Exception:
                     pass
                 self.progress.emit(int(100*(i+1)/n),
-                                   f"Analyse {i+1}/{n}  —  {Path(path).name}")
+                                   _("Analysing {v0}/{n}  —  {name}").format(v0=i+1, n=n, name=Path(path).name))
             idx = best_idx
         path = files[idx]
-        self.progress.emit(99, f"Chargement référence : {Path(path).name}")
+        self.progress.emit(99, _("Loading reference: {name}").format(name=Path(path).name))
         try:
-            data, _ = load_fits(path)
+            data, __ = load_fits(path)
             self.done.emit(reg_lum(data), autostretch_lum(to_lum(data)), idx)
         except Exception as e:
-            self.error.emit(f"Erreur chargement : {e}")
+            self.error.emit(_("Loading error: {e}").format(e=e))
 
 
 class MPAlignWorker(QThread):
@@ -787,7 +786,7 @@ class MPAlignWorker(QThread):
                     except Exception: pass
             return True
         except Exception as e:
-            self.error.emit(f"Création dossier sortie impossible : {e}")
+            self.error.emit(_("Cannot create output folder: {e}").format(e=e))
             return False
 
     def run(self):
@@ -808,14 +807,12 @@ class MPAlignWorker(QThread):
         hann = _hann((W, H))
         aps = []
         if local_on:
-            self.progress.emit(0, "Points d'ancrage sur la référence…")
+            self.progress.emit(0, _("Anchor points on the reference…"))
             aps = make_aps(ref, box, step)
             if aps:
-                self.progress.emit(0, f"{len(aps)} points d'ancrage retenus "
-                                      f"(boîte {box}px, pas {step}px).")
+                self.progress.emit(0, _("{v0} anchor points kept (box {box}px, step {step}px).").format(v0=len(aps), box=box, step=step))
             else:
-                self.progress.emit(0, "⚠ Aucun point d'ancrage (image trop lisse ?) "
-                                      "→ translation globale seule.")
+                self.progress.emit(0, _("⚠ No anchor point (image too smooth?) → global translation only."))
 
         for i, path in enumerate(files):
             if self._abort:
@@ -825,18 +822,18 @@ class MPAlignWorker(QThread):
                 data, hdr = load_fits(path)
                 lum = reg_lum(data)
                 if lum.shape != (H, W):
-                    raise ValueError("dimensions différentes de la référence")
+                    raise ValueError(_("dimensions differ from the reference"))
                 if local_on and aps:
                     map_x, map_y, gdx, gdy, nv, na = mp_maps(
                         ref, lum, aps, box, max_local, hann, n_pass)
                     if abs(gdx) > W / 3 or abs(gdy) > H / 3:
-                        raise ValueError(f"décalage global aberrant ({gdx:+.0f},{gdy:+.0f})")
+                        raise ValueError(_("global shift out of range ({gdx:+.0f},{gdy:+.0f})").format(gdx=gdx, gdy=gdy))
                     aligned = warp_channels(data, map_x, map_y)
                     detail = f"global ({gdx:+.1f},{gdy:+.1f}) ; {nv}/{na} pts"
                 else:
-                    gdx, gdy, _ = global_shift(ref, lum, hann)
+                    gdx, gdy, __ = global_shift(ref, lum, hann)
                     if abs(gdx) > W / 3 or abs(gdy) > H / 3:
-                        raise ValueError(f"décalage global aberrant ({gdx:+.0f},{gdy:+.0f})")
+                        raise ValueError(_("global shift out of range ({gdx:+.0f},{gdy:+.0f})").format(gdx=gdx, gdy=gdy))
                     M = np.float32([[1, 0, gdx], [0, 1, gdy]])
                     fl = cv2.INTER_CUBIC | cv2.WARP_INVERSE_MAP
                     if data.ndim == 2:
@@ -873,7 +870,7 @@ class DetectWorker(QThread):
             if self._abort:
                 return
             try:
-                data, _ = load_fits(p)
+                data, __ = load_fits(p)
                 res = detect_moon(to_lum(data))
             except Exception:
                 res = None
@@ -905,7 +902,7 @@ class PartialAlignWorker(QThread):
                     except Exception: pass
             return True
         except Exception as e:
-            self.error.emit(f"Dossier {folder} : {e}")
+            self.error.emit(_("Folder {folder}: {e}").format(folder=folder, e=e))
             return False
 
     def run(self):
@@ -927,7 +924,7 @@ class PartialAlignWorker(QThread):
             if self._abort:
                 break
             try:
-                data, _ = load_fits(path)
+                data, __ = load_fits(path)
                 sun, moon = detect_partial(to_lum(data))
             except Exception as e:
                 sun = moon = None
@@ -937,7 +934,7 @@ class PartialAlignWorker(QThread):
                 ns = sum(1 for c in circles if c[0])
                 nm = sum(1 for c in circles if c[1])
                 self.progress.emit(int(45*(i+1)/n),
-                                   f"Détection {i+1}/{n} — Soleil {ns}, Lune {nm}")
+                                   _("Detecting {v0}/{n} — Sun {ns}, Moon {nm}").format(v0=i+1, n=n, ns=ns, nm=nm))
         if self._abort:
             self.done.emit(0, 0, n, str(dir_sun), str(dir_moon), True)
             return
@@ -953,13 +950,11 @@ class PartialAlignWorker(QThread):
         ref_sun = median_centre(0)
         ref_moon = median_centre(1)
         if want_sun and ref_sun is None:
-            self.progress.emit(50, "⚠ Soleil détecté sur aucune image — time-lapse "
-                                   "Soleil abandonné.")
+            self.progress.emit(50, _("⚠ Sun detected on no image — Sun time-lapse abandoned."))
             want_sun = False
         if want_moon and ref_moon is None:
-            self.progress.emit(50, "⚠ Lune détectée sur aucune image — time-lapse "
-                                   "Lune abandonné. (Elle n'est visible que là où "
-                                   "elle mord le disque solaire.)")
+            self.progress.emit(50, _("⚠ Moon detected on no image — Moon time-lapse abandoned. (It is only visible where "
+                                     "it bites into the solar disc.)"))
             want_moon = False
         if not (want_sun or want_moon):
             self.done.emit(0, 0, n, str(dir_sun), str(dir_moon), False)
@@ -991,15 +986,15 @@ class PartialAlignWorker(QThread):
             if want_sun and sun is not None:
                 dx, dy = ecrire(sun, ref_sun, dir_sun, b_sun, n_sun, "Soleil")
                 n_sun += 1
-                msg.append(f"Soleil Δ({dx:+.1f},{dy:+.1f})")
+                msg.append(_("Sun Δ({dx:+.1f},{dy:+.1f})").format(dx=dx, dy=dy))
             elif want_sun:
-                msg.append("Soleil non détecté")
+                msg.append(_("Sun not detected"))
             if want_moon and moon is not None:
                 dx, dy = ecrire(moon, ref_moon, dir_moon, b_moon, n_moon, "Lune")
                 n_moon += 1
-                msg.append(f"Lune Δ({dx:+.1f},{dy:+.1f})")
+                msg.append(_("Moon Δ({dx:+.1f},{dy:+.1f})").format(dx=dx, dy=dy))
             elif want_moon:
-                msg.append("Lune non détectée")
+                msg.append(_("Moon not detected"))
             self.progress.emit(50 + int(50*(i+1)/n),
                                f"{i+1}/{n}  —  {name}  [{' · '.join(msg)}]")
 
@@ -1029,7 +1024,7 @@ class MoonAlignWorker(QThread):
         try:
             Path(self.out_dir).mkdir(parents=True, exist_ok=True)
         except Exception as e:
-            self.error.emit(f"Dossier de sortie : {e}")
+            self.error.emit(_("Output folder: {e}").format(e=e))
             return
         n = len(self.items); n_ok = 0
         for i, it in enumerate(self.items):
@@ -1149,10 +1144,10 @@ class ZoomBar(QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(self.GAP)
         for txt, tip, fn in (
-                ("Fit", "Ajuster l'image à la fenêtre", self.fit),
-                ("1:1", "Taille réelle : un pixel image = un pixel écran", self.actual),
-                ("+", "Zoom avant", lambda: self.zoom(self.STEP)),
-                ("\u2212", "Zoom arrière", lambda: self.zoom(1.0 / self.STEP))):
+                ("Fit", _("Fit image to window"), self.fit),
+                ("1:1", _("Actual size: one image pixel = one screen pixel"), self.actual),
+                ("+", _("Zoom in"), lambda: self.zoom(self.STEP)),
+                ("\u2212", _("Zoom out"), lambda: self.zoom(1.0 / self.STEP))):
             b = QPushButton(txt, self)
             b.setObjectName("BtnZoom")
             b.setFixedSize(self.BTN_W, self.BTN_H)
@@ -1192,7 +1187,7 @@ class AlignWindow(QMainWindow):
         # l'ouverture (l'appelant fournit ses propres poses via start_chain).
         self._autoload = autoload
         self._chain = None; self._chain_ok = False; self._chain_sent = False
-        self.setWindowTitle(f"EclipseHDR 2 · Align — Éclipse (Lune) & Soleil — v{VERSION}")
+        self.setWindowTitle(_("EclipseHDR 2 · Align — Eclipse (Moon) & Sun — v{VERSION}").format(VERSION=VERSION))
         self.setMinimumSize(1080, 690)
         self.setStyleSheet(DARK_SS)
 
@@ -1236,15 +1231,15 @@ class AlignWindow(QMainWindow):
         lv = QVBoxLayout(left); lv.setContentsMargins(0, 0, 0, 0); lv.setSpacing(6)
 
         trow = QHBoxLayout()
-        trow.addWidget(QLabel("Cible :"))
+        trow.addWidget(QLabel(_("Target:")))
         self.cmb_target = QComboBox()
         # Le mode « ◑ Partialité — 2 time-lapses » est MASQUÉ : son code est
         # conservé (detect_partial, PartialAlignWorker, _build_partial_page) mais
         # il n'a pas donné de résultat exploitable sur images réelles — la
         # détection valide en synthétique ne tient pas sur les vraies données.
         # Pour le réactiver : rajouter "◑ Partialité — 2 time-lapses" ci-dessous.
-        self.cmb_target.addItems(["☼ Soleil — surface (multi-points)",
-                                  "☾ Éclipse — Lune (inter-poses)"])
+        self.cmb_target.addItems([_("☼ Sun — surface (multi-point)"),
+                                  _("☾ Eclipse — Moon (between exposures)")])
         self.cmb_target.currentIndexChanged.connect(self._on_mode_changed)
         trow.addWidget(self.cmb_target, 1)
         lv.addLayout(trow)
@@ -1258,7 +1253,7 @@ class AlignWindow(QMainWindow):
 
         right = QWidget()
         rv = QVBoxLayout(right); rv.setContentsMargins(0, 0, 0, 0); rv.setSpacing(4)
-        grp_prev = QGroupBox("Aperçu")
+        grp_prev = QGroupBox(_("Preview"))
         pv = QVBoxLayout(grp_prev)
         self._scene = QGraphicsScene()
         self._view = AlignView(self._scene)
@@ -1288,98 +1283,98 @@ class AlignWindow(QMainWindow):
         self.table.setMinimumHeight(table_height_for(self.table, 5))
         self.table.setMaximumHeight(table_height_for(self.table, 8))
 
-        self.statusBar().showMessage("Prêt.")
+        self.statusBar().showMessage(_("Ready."))
 
     def _build_sun_page(self):
         page = QWidget(); lv = QVBoxLayout(page)
         lv.setContentsMargins(0, 0, 0, 0); lv.setSpacing(6)
 
-        grp_seq = QGroupBox("Séquence Siril courante")
+        grp_seq = QGroupBox(_("Current Siril sequence"))
         sv = QVBoxLayout(grp_seq)
         self.lbl_seq_name = QLabel("—"); self.lbl_seq_name.setObjectName("SeqInfoKO")
         self.lbl_seq_name.setWordWrap(True)
         self.lbl_seq_info = QLabel(""); self.lbl_seq_info.setWordWrap(True)
         self.lbl_seq_info.setStyleSheet("color:#999; font-size:10px;")
         sv.addWidget(self.lbl_seq_name); sv.addWidget(self.lbl_seq_info)
-        b_refresh = QPushButton("⟳  Rafraîchir"); b_refresh.clicked.connect(self._refresh_sequence)
+        b_refresh = QPushButton(_("⟳  Refresh")); b_refresh.clicked.connect(self._refresh_sequence)
         sv.addWidget(b_refresh)
         lv.addWidget(grp_seq)
 
-        grp_ref = QGroupBox("Image de référence")
+        grp_ref = QGroupBox(_("Reference image"))
         rg = QGridLayout(grp_ref)
-        rg.addWidget(QLabel("Mode :"), 0, 0)
+        rg.addWidget(QLabel(_("Mode:")), 0, 0)
         self.cmb_ref_mode = QComboBox()
-        self.cmb_ref_mode.addItems(["Meilleure netteté", "Première", "Dernière", "Manuel"])
+        self.cmb_ref_mode.addItems([_("Sharpest"), _("First"), _("Last"), _("Manual")])
         self.cmb_ref_mode.currentIndexChanged.connect(
             lambda i: self.spn_ref_idx.setEnabled(i == 3))
         rg.addWidget(self.cmb_ref_mode, 0, 1)
-        rg.addWidget(QLabel("Index :"), 1, 0)
+        rg.addWidget(QLabel(_("Index:")), 1, 0)
         self.spn_ref_idx = QSpinBox(); self.spn_ref_idx.setRange(0, 99999)
         self.spn_ref_idx.setEnabled(False)
         rg.addWidget(self.spn_ref_idx, 1, 1)
         lv.addWidget(grp_ref)
 
-        grp_mp = QGroupBox("Alignement multi-points")
+        grp_mp = QGroupBox(_("Multi-point alignment"))
         mg = QGridLayout(grp_mp)
-        self.chk_local = QCheckBox("Correction locale (multi-points)")
+        self.chk_local = QCheckBox(_("Local correction (multi-point)"))
         self.chk_local.setChecked(True)
-        self.chk_local.setToolTip("Décoché : translation globale seule.")
-        self.chk_local.toggled.connect(lambda _: self._schedule_aps())
+        self.chk_local.setToolTip(_("Unticked: global translation only."))
+        self.chk_local.toggled.connect(lambda __: self._schedule_aps())
         mg.addWidget(self.chk_local, 0, 0, 1, 2)
-        mg.addWidget(QLabel("Boîte (px) :"), 1, 0)
+        mg.addWidget(QLabel(_("Box (px):")), 1, 0)
         self.spn_box = QSpinBox(); self.spn_box.setRange(48, 384)
         self.spn_box.setSingleStep(16); self.spn_box.setValue(128)
-        self.spn_box.setToolTip("Taille du patch de mesure. Petit = détail fin mais "
-                                "fragile ; grand = robuste mais lisse.")
-        self.spn_box.valueChanged.connect(lambda _: self._schedule_aps())
+        self.spn_box.setToolTip(_("Size of the measurement patch. Small = fine detail but fragile; large = robust but "
+                                  "smooth."))
+        self.spn_box.valueChanged.connect(lambda __: self._schedule_aps())
         mg.addWidget(self.spn_box, 1, 1)
-        mg.addWidget(QLabel("Pas de grille (px) :"), 2, 0)
+        mg.addWidget(QLabel(_("Grid step (px):")), 2, 0)
         self.spn_step = QSpinBox(); self.spn_step.setRange(16, 256)
         self.spn_step.setSingleStep(8); self.spn_step.setValue(64)
-        self.spn_step.valueChanged.connect(lambda _: self._schedule_aps())
+        self.spn_step.valueChanged.connect(lambda __: self._schedule_aps())
         mg.addWidget(self.spn_step, 2, 1)
-        mg.addWidget(QLabel("Décalage local max (px) :"), 3, 0)
+        mg.addWidget(QLabel(_("Max local shift (px):")), 3, 0)
         self.spn_maxloc = QSpinBox(); self.spn_maxloc.setRange(2, 64); self.spn_maxloc.setValue(12)
-        self.spn_maxloc.setToolTip("Au-delà, le point est rejeté (anti-aberration).")
+        self.spn_maxloc.setToolTip(_("Beyond this, the point is rejected (outlier guard)."))
         mg.addWidget(self.spn_maxloc, 3, 1)
-        mg.addWidget(QLabel("Passes de raffinement :"), 4, 0)
+        mg.addWidget(QLabel(_("Refinement passes:")), 4, 0)
         self.spn_pass = QSpinBox(); self.spn_pass.setRange(1, 4); self.spn_pass.setValue(2)
         mg.addWidget(self.spn_pass, 4, 1)
-        self.lbl_aps = QLabel("points : —")
+        self.lbl_aps = QLabel(_("points: —"))
         self.lbl_aps.setStyleSheet("color:#999; font-size:10px;")
         mg.addWidget(self.lbl_aps, 5, 0, 1, 2)
         lv.addWidget(grp_mp)
 
-        grp_out = QGroupBox("Sortie & intégration Siril")
+        grp_out = QGroupBox(_("Output & Siril integration"))
         og = QGridLayout(grp_out)
-        og.addWidget(QLabel("Préfixe :"), 0, 0)
+        og.addWidget(QLabel(_("Prefix:")), 0, 0)
         self.ed_prefix = QLineEdit("mp_")
         og.addWidget(self.ed_prefix, 0, 1)
-        self.chk_convert = QCheckBox("Convertir en séquence Siril"); self.chk_convert.setChecked(True)
+        self.chk_convert = QCheckBox(_("Convert to a Siril sequence")); self.chk_convert.setChecked(True)
         og.addWidget(self.chk_convert, 1, 0, 1, 2)
-        self.chk_stack = QCheckBox("Empiler après alignement"); self.chk_stack.setChecked(True)
+        self.chk_stack = QCheckBox(_("Stack after alignment")); self.chk_stack.setChecked(True)
         self.chk_stack.toggled.connect(lambda c: c and self.chk_convert.setChecked(True))
         og.addWidget(self.chk_stack, 2, 0, 1, 2)
-        og.addWidget(QLabel("Méthode :"), 3, 0)
+        og.addWidget(QLabel(_("Method:")), 3, 0)
         self.cmb_stack = QComboBox(); self.cmb_stack.addItems(["sum", "med", "rej 3 3", "max", "min"])
         og.addWidget(self.cmb_stack, 3, 1)
-        self.chk_load = QCheckBox("Charger le résultat dans Siril"); self.chk_load.setChecked(True)
+        self.chk_load = QCheckBox(_("Load the result in Siril")); self.chk_load.setChecked(True)
         og.addWidget(self.chk_load, 4, 0, 1, 2)
         lv.addWidget(grp_out)
 
-        hint = QLabel("Surface : clic-glissé = panoramique · molette = zoom. Les points "
-                      "d'ancrage (bleus) sont posés sur la structure de la référence.")
+        hint = QLabel(_("Surface: click-drag = pan · wheel = zoom. Anchor points (blue) are placed on the "
+                        "structure of the reference."))
         hint.setWordWrap(True); hint.setStyleSheet("font-size:8pt; color:#888;")
         lv.addWidget(hint)
 
         lv.addStretch()
-        self.btn_prep = QPushButton("Préparer la référence"); self.btn_prep.setObjectName("BtnPrep")
+        self.btn_prep = QPushButton(_("Prepare the reference")); self.btn_prep.setObjectName("BtnPrep")
         self.btn_prep.clicked.connect(self._prepare_ref)
         lv.addWidget(self.btn_prep)
-        self.btn_start = QPushButton("▶  Démarrer l'alignement"); self.btn_start.setObjectName("BtnStart")
+        self.btn_start = QPushButton(_("▶  Start alignment")); self.btn_start.setObjectName("BtnStart")
         self.btn_start.setEnabled(False); self.btn_start.clicked.connect(self._start_align)
         lv.addWidget(self.btn_start)
-        self.btn_abort = QPushButton("⏹  Arrêter"); self.btn_abort.setEnabled(False)
+        self.btn_abort = QPushButton(_("⏹  Stop")); self.btn_abort.setEnabled(False)
         self.btn_abort.clicked.connect(self._abort_all)
         lv.addWidget(self.btn_abort)
         return page
@@ -1388,10 +1383,10 @@ class AlignWindow(QMainWindow):
         page = QWidget(); lv = QVBoxLayout(page)
         lv.setContentsMargins(0, 0, 0, 0); lv.setSpacing(6)
 
-        grp = QGroupBox("Poses (brackets ou masters par niveau)")
+        grp = QGroupBox(_("Exposures (brackets or masters per level)"))
         gv = QVBoxLayout(grp)
         self.table = QTableWidget(0, 4)
-        self.table.setHorizontalHeaderLabels(["Fichier", "X", "Y", "Conf."])
+        self.table.setHorizontalHeaderLabels([_("File"), "X", "Y", _("Conf.")])
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         for c in (1, 2, 3):
             self.table.horizontalHeader().setSectionResizeMode(c, QHeaderView.ResizeMode.ResizeToContents)
@@ -1400,71 +1395,71 @@ class AlignWindow(QMainWindow):
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.itemSelectionChanged.connect(self._on_row_selected)
         gv.addWidget(self.table)
-        b_cur = QPushButton("⟳ Séquence Siril courante")
-        b_cur.setToolTip("Charge les images de la séquence actuellement ouverte dans Siril "
-                         "(fait automatiquement en entrant dans ce mode).")
+        b_cur = QPushButton(_("⟳ Current Siril sequence"))
+        b_cur.setToolTip(_("Loads the images of the sequence currently open in Siril (done automatically when "
+                           "entering this mode)."))
         b_cur.clicked.connect(lambda: self._load_current_sequence(announce=True))
         gv.addWidget(b_cur)
-        add_row = QHBoxLayout(); add_row.addWidget(QLabel("Ajouter :"))
+        add_row = QHBoxLayout(); add_row.addWidget(QLabel(_("Add:")))
         self._add_btns = []
-        for txt, fn in (("FITS", self._add_files), ("Séquence", self._add_sequence),
-                        ("Dossier", self._add_folder)):
+        for txt, fn in (("FITS", self._add_files), (_("Sequence"), self._add_sequence),
+                        (_("Folder"), self._add_folder)):
             b = QPushButton(txt); b.clicked.connect(fn); add_row.addWidget(b)
             self._add_btns.append(b)
         add_row.addStretch(); gv.addLayout(add_row)
-        rm_row = QHBoxLayout(); rm_row.addWidget(QLabel("Retirer :"))
-        for txt, fn in (("La sélection", self._remove_sel), ("Tout", self._clear)):
+        rm_row = QHBoxLayout(); rm_row.addWidget(QLabel(_("Remove:")))
+        for txt, fn in ((_("Selection"), self._remove_sel), (_("All"), self._clear)):
             b = QPushButton(txt); b.clicked.connect(fn); rm_row.addWidget(b)
         rm_row.addStretch(); gv.addLayout(rm_row)
-        self.btn_det = QPushButton("↻ Détecter la Lune (toutes)")
+        self.btn_det = QPushButton(_("↻ Detect the Moon (all)"))
         self.btn_det.clicked.connect(self._detect_all)
         gv.addWidget(self.btn_det)
         lv.addWidget(grp)
 
-        grp2 = QGroupBox("Référence & rayon")
+        grp2 = QGroupBox(_("Reference & radius"))
         g2 = QGridLayout(grp2)
-        g2.addWidget(QLabel("Rayon lunaire (px) :"), 0, 0)
+        g2.addWidget(QLabel(_("Lunar radius (px):")), 0, 0)
         self.spn_r = QSpinBox(); self.spn_r.setRange(0, 20000)
         self.spn_r.valueChanged.connect(self._on_radius_spin)
         g2.addWidget(self.spn_r, 0, 1)
-        b_lock = QPushButton("Verrouiller au rayon médian"); b_lock.clicked.connect(self._lock_median_radius)
+        b_lock = QPushButton(_("Lock to the median radius")); b_lock.clicked.connect(self._lock_median_radius)
         g2.addWidget(b_lock, 1, 0, 1, 2)
-        b_all = QPushButton("⊕ Appliquer le centre affiché à toutes les poses")
-        b_all.setToolTip("La Lune bouge à peine dans un bracket : réglez un centre "
-                         "parfait sur une pose nette, puis propagez-le.")
+        b_all = QPushButton(_("⊕ Apply the displayed centre to all exposures"))
+        b_all.setToolTip(_("The Moon barely moves within a bracket: set a perfect centre on one sharp exposure, "
+                           "then propagate it."))
         b_all.clicked.connect(self._apply_center_all)
         g2.addWidget(b_all, 2, 0, 1, 2)
-        self.lbl_ref = QLabel("Référence : meilleure confiance (auto)")
+        self.lbl_ref = QLabel(_("Reference: best confidence (auto)"))
         self.lbl_ref.setStyleSheet("font-size:9pt; color:#aaa;"); self.lbl_ref.setWordWrap(True)
         g2.addWidget(self.lbl_ref, 3, 0, 1, 2)
-        b_ref = QPushButton("Définir la pose affichée comme référence")
+        b_ref = QPushButton(_("Set the displayed exposure as the reference"))
         b_ref.clicked.connect(self._set_ref_current)
         g2.addWidget(b_ref, 4, 0, 1, 2)
         lv.addWidget(grp2)
 
-        grp3 = QGroupBox("Sortie & intégration Siril")
+        grp3 = QGroupBox(_("Output & Siril integration"))
         g3 = QVBoxLayout(grp3)
-        out_row = QHBoxLayout(); out_row.addWidget(QLabel("Dossier :"))
-        self.ed_out = QLineEdit(); self.ed_out.setPlaceholderText("vide = dossier des poses")
+        out_row = QHBoxLayout(); out_row.addWidget(QLabel(_("Folder:")))
+        self.ed_out = QLineEdit(); self.ed_out.setPlaceholderText(_("empty = exposures folder"))
         out_row.addWidget(self.ed_out)
         b_o = QPushButton("…"); b_o.setFixedWidth(28); b_o.clicked.connect(self._browse_out)
         out_row.addWidget(b_o); g3.addLayout(out_row)
-        seq_row = QHBoxLayout(); seq_row.addWidget(QLabel("Séquence :"))
-        self.chk_seq = QCheckBox("Créer aligned_.seq"); self.chk_seq.setChecked(True)
+        seq_row = QHBoxLayout(); seq_row.addWidget(QLabel(_("Sequence:")))
+        self.chk_seq = QCheckBox(_("Create aligned_.seq")); self.chk_seq.setChecked(True)
         seq_row.addWidget(self.chk_seq); seq_row.addStretch(); g3.addLayout(seq_row)
         lv.addWidget(grp3)
 
-        hint = QLabel("Éclipse : clic-glissé = déplacer le centre (validé au relâchement) · "
-                      "Maj+molette = rayon · molette = zoom · clic milieu = déplacer la vue. "
-                      "Vérifiez le cercle bleu, surtout sur le diamant.")
+        hint = QLabel(_("Eclipse: click-drag = move the centre (committed on release) · Shift+wheel = radius "
+                        "· wheel = zoom · middle click = pan. Check the blue circle, especially on the "
+                        "diamond ring."))
         hint.setWordWrap(True); hint.setStyleSheet("font-size:8pt; color:#888;")
         lv.addWidget(hint)
 
         lv.addStretch()
-        self.btn_align = QPushButton("▶  Aligner sur la Lune"); self.btn_align.setObjectName("BtnGo")
+        self.btn_align = QPushButton(_("▶  Align on the Moon")); self.btn_align.setObjectName("BtnGo")
         self.btn_align.clicked.connect(self._do_align)
         lv.addWidget(self.btn_align)
-        self.btn_moon_abort = QPushButton("⏹  Arrêter"); self.btn_moon_abort.setEnabled(False)
+        self.btn_moon_abort = QPushButton(_("⏹  Stop")); self.btn_moon_abort.setEnabled(False)
         self.btn_moon_abort.clicked.connect(self._abort_all)
         lv.addWidget(self.btn_moon_abort)
         self._update_guide()
@@ -1477,56 +1472,55 @@ class AlignWindow(QMainWindow):
         page = QWidget(); lv = QVBoxLayout(page)
         lv.setContentsMargins(0, 0, 0, 0); lv.setSpacing(6)
 
-        grp_s = QGroupBox("Séquence Siril courante")
+        grp_s = QGroupBox(_("Current Siril sequence"))
         sv = QVBoxLayout(grp_s)
         self.lbl_pseq = QLabel("—"); self.lbl_pseq.setObjectName("SeqInfoKO")
         self.lbl_pseq.setWordWrap(True)
         sv.addWidget(self.lbl_pseq)
-        b_ref = QPushButton("⟳  Rafraîchir")
+        b_ref = QPushButton(_("⟳  Refresh"))
         b_ref.clicked.connect(self._refresh_partial_seq)
         sv.addWidget(b_ref)
         lv.addWidget(grp_s)
 
-        grp_o = QGroupBox("Time-lapses à produire")
+        grp_o = QGroupBox(_("Time-lapses to produce"))
         go = QGridLayout(grp_o)
-        self.chk_tl_sun = QCheckBox("☼ Centré sur le Soleil")
+        self.chk_tl_sun = QCheckBox(_("☼ Centred on the Sun"))
         self.chk_tl_sun.setChecked(True)
-        self.chk_tl_sun.setToolTip("Le Soleil reste fixe : c'est la Lune qui défile "
-                                   "devant lui. Détection fiable de bout en bout.")
+        self.chk_tl_sun.setToolTip(_("The Sun stays fixed: the Moon drifts in front of it. Reliable detection from end to "
+                                     "end."))
         go.addWidget(self.chk_tl_sun, 0, 0, 1, 2)
-        self.chk_tl_moon = QCheckBox("☾ Centré sur la Lune")
+        self.chk_tl_moon = QCheckBox(_("☾ Centred on the Moon"))
         self.chk_tl_moon.setChecked(True)
         self.chk_tl_moon.setToolTip(
-            "La Lune reste fixe : c'est le Soleil qui défile derrière.\n"
-            "ATTENTION : la Lune n'est visible QUE là où elle mord le disque\n"
-            "solaire. En tout début et toute fin de partialité, son arc est trop\n"
-            "court pour être ajusté — ces images seront absentes du time-lapse.")
+            _("The Moon stays fixed: the Sun drifts behind it.\n"
+              "WARNING: the Moon is visible ONLY where it bites into the solar disc.\n"
+              "At the very start and end of partiality, its arc is too short\n"
+              "to be fitted — those images will be missing from the time-lapse."))
         go.addWidget(self.chk_tl_moon, 1, 0, 1, 2)
-        go.addWidget(QLabel("Préfixe Soleil :"), 2, 0)
+        go.addWidget(QLabel(_("Sun prefix:")), 2, 0)
         self.ed_psun = QLineEdit("sun_")
         go.addWidget(self.ed_psun, 2, 1)
-        go.addWidget(QLabel("Préfixe Lune :"), 3, 0)
+        go.addWidget(QLabel(_("Moon prefix:")), 3, 0)
         self.ed_pmoon = QLineEdit("moon_")
         go.addWidget(self.ed_pmoon, 3, 1)
-        self.chk_pconv = QCheckBox("Convertir en séquences Siril")
+        self.chk_pconv = QCheckBox(_("Convert to Siril sequences"))
         self.chk_pconv.setChecked(True)
-        self.chk_pconv.setToolTip("Crée la séquence dans chaque dossier — prête pour "
-                                  "l'export en film depuis Siril.")
+        self.chk_pconv.setToolTip(_("Creates the sequence in each folder — ready for movie export from Siril."))
         go.addWidget(self.chk_pconv, 4, 0, 1, 2)
         lv.addWidget(grp_o)
 
-        hint = QLabel("Images de PARTIALITÉ, prises au filtre solaire (disque net sur "
-                      "ciel noir). Soleil et Lune ayant presque le même diamètre, ils "
-                      "sont distingués par la polarité de leur bord — pas par leur taille.")
+        hint = QLabel(_("PARTIALITY images, taken with a solar filter (sharp disc on a black sky). Since the "
+                        "Sun and the Moon have almost the same diameter, they are told apart by the polarity "
+                        "of their edge — not by their size."))
         hint.setWordWrap(True); hint.setStyleSheet("font-size:8pt; color:#888;")
         lv.addWidget(hint)
 
         lv.addStretch()
-        self.btn_pgo = QPushButton("▶  Aligner et produire les time-lapses")
+        self.btn_pgo = QPushButton(_("▶  Align and produce the time-lapses"))
         self.btn_pgo.setObjectName("BtnStart")
         self.btn_pgo.clicked.connect(self._start_partial)
         lv.addWidget(self.btn_pgo)
-        b_ab = QPushButton("⏹  Arrêter"); b_ab.clicked.connect(self._abort_all)
+        b_ab = QPushButton(_("⏹  Stop")); b_ab.clicked.connect(self._abort_all)
         lv.addWidget(b_ab)
         return page
 
@@ -1535,32 +1529,30 @@ class AlignWindow(QMainWindow):
         if info and info.get("single_file"):
             self.seq_info = None
             self.lbl_pseq.setObjectName("SeqInfoKO")
-            self.lbl_pseq.setText(f"⚠ {info['seqname']} — séquence mono-fichier "
-                                  "(FITSEQ/SER). Exportez en FITS individuels.")
+            self.lbl_pseq.setText(_("⚠ {seqname} — single-file sequence (FITSEQ/SER). Export to individual FITS.").format(seqname=info['seqname']))
         elif not info or not info["files"]:
             self.seq_info = None
             self.lbl_pseq.setObjectName("SeqInfoKO")
-            self.lbl_pseq.setText("Aucune séquence chargée. Ouvrez la séquence de "
-                                  "partialité dans Siril, puis ⟳ Rafraîchir.")
+            self.lbl_pseq.setText(_("No sequence loaded. Open the partiality sequence in Siril, then ⟳ Refresh."))
         else:
             self.seq_info = info
             self.lbl_pseq.setObjectName("SeqInfoOK")
-            self.lbl_pseq.setText(f"✓  {info['seqname']} — {len(info['files'])} image(s)\n"
-                                  f"📂 {info['work_dir']}")
+            self.lbl_pseq.setText(_("✓  {seqname} — {v1} image(s)\n"
+                                    "📂 {work_dir}").format(seqname=info['seqname'], v1=len(info['files']), work_dir=info['work_dir']))
         self.lbl_pseq.style().unpolish(self.lbl_pseq)
         self.lbl_pseq.style().polish(self.lbl_pseq)
 
     def _start_partial(self):
         if not self.seq_info or not self.seq_info["files"]:
-            self._log("⚠ Aucune séquence chargée."); return
+            self._log(_("⚠ No sequence loaded.")); return
         do_sun = self.chk_tl_sun.isChecked()
         do_moon = self.chk_tl_moon.isChecked()
         if not (do_sun or do_moon):
-            self._log("Cochez au moins un time-lapse."); return
+            self._log(_("Tick at least one time-lapse.")); return
         b_sun = (self.ed_psun.text().strip().rstrip("_") or "sun")
         b_moon = (self.ed_pmoon.text().strip().rstrip("_") or "moon")
         if b_sun == b_moon:
-            self._log("⚠ Les deux préfixes doivent différer."); return
+            self._log(_("⚠ The two prefixes must differ.")); return
         params = {
             "files": self.seq_info["files"],
             "out_root": self.seq_info["work_dir"],
@@ -1568,9 +1560,10 @@ class AlignWindow(QMainWindow):
             "do_sun": do_sun, "do_moon": do_moon,
         }
         self.btn_pgo.setEnabled(False); self.prog.setValue(0)
-        self._log(f"━━ Partialité : {len(params['files'])} image(s), "
-                  f"{'Soleil ' if do_sun else ''}{'Lune' if do_moon else ''}")
-        siril_safe_log(self.siril, "EclipseHDR-2-Align — time-lapses de partialité")
+        self._log(_("━━ Partiality: {v0} image(s), {v1}{v2}").format(
+            v0=len(params['files']),
+            v1=_("Sun ") if do_sun else "", v2=_("Moon") if do_moon else ""))
+        siril_safe_log(self.siril, _("EclipseHDR-2-Align — partiality time-lapses"))
         self._partial_worker = PartialAlignWorker(params)
         self._partial_worker.progress.connect(
             lambda v, m: (self.prog.setValue(v), self._log(m)))
@@ -1583,13 +1576,12 @@ class AlignWindow(QMainWindow):
     def _on_partial_done(self, n_sun, n_moon, n, dir_sun, dir_moon, aborted):
         self.prog.setValue(100)
         if aborted:
-            self._log(f"⏹ Interrompu ({n_sun} Soleil, {n_moon} Lune sur {n}).")
+            self._log(_("⏹ Interrupted ({n_sun} Sun, {n_moon} Moon out of {n}).").format(n_sun=n_sun, n_moon=n_moon, n=n))
             return
-        self._log(f"✓ Terminé : {n_sun}/{n} images centrées Soleil, "
-                  f"{n_moon}/{n} centrées Lune.")
+        self._log(_("✓ Done: {n_sun}/{n} Sun-centred images, {n_moon}/{n2} Moon-centred.").format(n_sun=n_sun, n=n, n_moon=n_moon, n2=n))
         if n_moon and n_moon < n:
-            self._log(f"   ({n - n_moon} image(s) sans Lune exploitable — arc trop "
-                      "court en début/fin de partialité, c'est attendu.)")
+            self._log(_("   ({v0} image(s) without a usable Moon — arc too short at the start/end of "
+                        "partiality, this is expected.)").format(v0=n - n_moon))
         if not self.chk_pconv.isChecked():
             return
         orig = os.getcwd()
@@ -1601,10 +1593,10 @@ class AlignWindow(QMainWindow):
                 ok = siril_safe_cmd(self.siril, "convert", base, "-fitseq")
                 if not ok:
                     ok = siril_safe_cmd(self.siril, "convert", base)
-                self._log(f"✓ Séquence «{base}» créée." if ok
-                          else f"⚠ convert a échoué dans {Path(folder).name}.")
+                self._log(_("✓ Sequence “{base}” created.").format(base=base) if ok
+                          else _("⚠ convert failed in {name}.").format(name=Path(folder).name))
         siril_safe_cmd(self.siril, f'cd "{orig}"')
-        self._log("→ Dans Siril : ouvrez la séquence voulue, puis exportez en film.")
+        self._log(_("→ In Siril: open the sequence you want, then export it as a movie."))
 
     # =========================================================================
     #  Bascule de mode
@@ -1617,19 +1609,19 @@ class AlignWindow(QMainWindow):
         self._scene.clear(); self._pixitem = None; self._overlay = []
         self._H = self._W = 0
         if self.mode == "sun":
-            self.lbl_ref_info.setText("Aucune référence chargée.")
+            self.lbl_ref_info.setText(_("No reference loaded."))
             self._refresh_sequence()
-            msg = "Mode Soleil."
+            msg = _("Sun mode.")
         elif self.mode == "moon":
-            self.lbl_ref_info.setText("Sélectionnez une pose dans la liste.")
+            self.lbl_ref_info.setText(_("Select an exposure in the list."))
             if self._autoload and not self._items:  # défaut : la séquence Siril courante
                 self._load_current_sequence(announce=False)
             self._refresh_table()
-            msg = "Mode Éclipse."
+            msg = _("Eclipse mode.")
         else:
-            self.lbl_ref_info.setText("Partialité — images prises AU FILTRE solaire.")
+            self.lbl_ref_info.setText(_("Partiality — images taken WITH a solar filter."))
             self._refresh_partial_seq()
-            msg = "Mode Partialité."
+            msg = _("Partiality mode.")
         self.statusBar().showMessage(msg)
 
     # =========================================================================
@@ -1640,39 +1632,39 @@ class AlignWindow(QMainWindow):
         if info and info.get("single_file"):
             self.seq_info = None
             self.lbl_seq_name.setObjectName("SeqInfoKO")
-            self.lbl_seq_name.setText(f"⚠ {info['seqname']} — séquence mono-fichier")
+            self.lbl_seq_name.setText(_("⚠ {seqname} — single-file sequence").format(seqname=info['seqname']))
             self.lbl_seq_info.setText(
-                f"FITSEQ/SER détecté ({info['n_total']} frames). Ce mode aligne des "
-                "FITS individuels.\nExportez la séquence en FITS individuels puis ⟳.")
+                _("FITSEQ/SER detected ({n_total} frames). This mode aligns individual FITS files.\n"
+                  "Export the sequence to individual FITS, then ⟳.").format(n_total=info['n_total']))
             self.btn_prep.setEnabled(False); self.btn_start.setEnabled(False)
         elif not info or not info["files"]:
             self.seq_info = None
             self.lbl_seq_name.setObjectName("SeqInfoKO")
-            self.lbl_seq_name.setText("Aucune séquence chargée")
-            self.lbl_seq_info.setText("Chargez une séquence dans Siril puis ⟳ Rafraîchir.")
+            self.lbl_seq_name.setText(_("No sequence loaded"))
+            self.lbl_seq_info.setText(_("Load a sequence in Siril, then ⟳ Refresh."))
             self.btn_prep.setEnabled(False); self.btn_start.setEnabled(False)
         else:
             self.seq_info = info
             self.lbl_seq_name.setObjectName("SeqInfoOK")
             self.lbl_seq_name.setText(f"✓  {info['seqname']}")
-            layers = "monochrome" if info["nb_layers"] == 1 else "couleur (3 canaux)"
-            self.lbl_seq_info.setText(f"{len(info['files'])} image(s)  •  {layers}\n"
-                                      f"📂 {info['work_dir']}")
+            layers = "monochrome" if info["nb_layers"] == 1 else _("colour (3 channels)")
+            self.lbl_seq_info.setText(_("{v0} image(s)  •  {layers}\n"
+                                        "📂 {work_dir}").format(v0=len(info['files']), layers=layers, work_dir=info['work_dir']))
             self.spn_ref_idx.setRange(0, len(info["files"]) - 1)
             self.btn_prep.setEnabled(True)
-            self._log(f"Séquence détectée : {info['seqname']} ({len(info['files'])} images)")
+            self._log(_("Sequence detected: {seqname} ({v1} images)").format(seqname=info['seqname'], v1=len(info['files'])))
         self.lbl_seq_name.style().unpolish(self.lbl_seq_name)
         self.lbl_seq_name.style().polish(self.lbl_seq_name)
 
     def _prepare_ref(self):
         if not self.seq_info:
-            self._log("⚠ Pas de séquence chargée.")
+            self._log(_("⚠ No sequence is loaded."))
             return
         mode = ["auto", "first", "last", "manual"][self.cmb_ref_mode.currentIndex()]
         self.btn_prep.setEnabled(False); self.btn_start.setEnabled(False)
         self.btn_abort.setEnabled(True); self.prog.setValue(0)
-        self._log("Recherche de la meilleure référence…" if mode == "auto"
-                  else "Chargement de la référence…")
+        self._log(_("Searching for the best reference…") if mode == "auto"
+                  else _("Loading the reference…"))
         self._ref_worker = RefLoadWorker(self.seq_info["files"], mode, self.spn_ref_idx.value())
         self._ref_worker.progress.connect(lambda p, m: (self.prog.setValue(p), self._log(m)))
         self._ref_worker.done.connect(self._on_ref_done)
@@ -1684,9 +1676,9 @@ class AlignWindow(QMainWindow):
         self.ref_lum = lum; self.ref_stretched = stretched; self.ref_idx = idx
         self.ref_fname = Path(self.seq_info["files"][idx]).name
         self.lbl_ref_info.setText(
-            f"Référence #{idx}  —  {self.ref_fname}  |  {lum.shape[1]}×{lum.shape[0]} px")
+            _("Reference #{idx}  —  {ref_fname}  |  {v2}×{v3} px").format(idx=idx, ref_fname=self.ref_fname, v2=lum.shape[1], v3=lum.shape[0]))
         self.prog.setValue(100)
-        self._log(f"✓ Référence prête : {self.ref_fname}")
+        self._log(_("✓ Reference ready: {ref_fname}").format(ref_fname=self.ref_fname))
         self.btn_start.setEnabled(True)
         self._refresh_aps()
 
@@ -1699,10 +1691,10 @@ class AlignWindow(QMainWindow):
             return
         if self.chk_local.isChecked():
             self._aps = make_aps(self.ref_lum, self.spn_box.value(), self.spn_step.value())
-            self.lbl_aps.setText(f"points : {len(self._aps)}")
+            self.lbl_aps.setText(_("points: {v0}").format(v0=len(self._aps)))
         else:
             self._aps = []
-            self.lbl_aps.setText("points : — (global seul)")
+            self.lbl_aps.setText(_("points: — (global only)"))
         self._draw_preview()
 
     def _draw_preview(self):
@@ -1741,8 +1733,8 @@ class AlignWindow(QMainWindow):
         self.btn_start.setEnabled(False); self.btn_prep.setEnabled(False)
         self.btn_abort.setEnabled(True); self.prog.setValue(0)
         mode_txt = "multi-points" if params["local_on"] else "global seul"
-        self._log(f"━━ Alignement {mode_txt} → {out_subdir}")
-        siril_safe_log(self.siril, f"EclipseHDR-2-Align — alignement {mode_txt} (séquence : {base})")
+        self._log(_("━━ {mode_txt} alignment → {out_subdir}").format(mode_txt=mode_txt, out_subdir=out_subdir))
+        siril_safe_log(self.siril, _("EclipseHDR-2-Align — {mode_txt} alignment (sequence: {base})").format(mode_txt=mode_txt, base=base))
         self._align_worker = MPAlignWorker(params)
         self._align_worker.progress.connect(lambda p, m: (self.prog.setValue(p), self._log(m)))
         self._align_worker.done.connect(self._on_sun_done)
@@ -1753,13 +1745,12 @@ class AlignWindow(QMainWindow):
     def _on_sun_done(self, n_ok, n, out_dir, aborted):
         self.prog.setValue(100)
         if aborted:
-            self._log(f"⏹ Interrompu : {n_ok}/{n} images écrites — "
-                      "étapes Siril (convert/stack/load) non lancées.")
+            self._log(_("⏹ Interrupted: {n_ok}/{n} images written — Siril steps (convert/stack/load) not run.").format(n_ok=n_ok, n=n))
             return
-        msg = f"✓ Alignement terminé : {n_ok}/{n} images."
+        msg = _("✓ Alignment done: {n_ok}/{n} images.").format(n_ok=n_ok, n=n)
         self._log(msg); siril_safe_log(self.siril, msg); self.statusBar().showMessage(msg)
         if n_ok == 0:
-            self._log("⚠ Aucun fichier produit — étapes Siril non lancées.")
+            self._log(_("⚠ No file produced — Siril steps not run."))
             return
         if not (self.chk_convert.isChecked() or self.chk_stack.isChecked()
                 or self.chk_load.isChecked()):
@@ -1768,33 +1759,33 @@ class AlignWindow(QMainWindow):
         subdir_abs = str(Path(out_dir).resolve())
         orig_wd = os.getcwd()
         if not siril_safe_cmd(self.siril, f'cd "{subdir_abs}"'):   # guillemets : espaces
-            self._log(f"⚠ Impossible de faire 'cd {subdir_abs}' dans Siril. Étapes annulées.")
+            self._log(_("⚠ Cannot 'cd {subdir_abs}' in Siril. Steps cancelled.").format(subdir_abs=subdir_abs))
             return
         try:
             if self.chk_convert.isChecked() or self.chk_stack.isChecked():
-                self._log(f"→ Conversion en séquence Siril : {base}")
+                self._log(_("→ Converting to a Siril sequence: {base}").format(base=base))
                 ok = siril_safe_cmd(self.siril, "convert", base, "-fitseq")
                 if not ok:
                     ok = siril_safe_cmd(self.siril, "convert", base)
-                self._log(f"✓ Séquence «{base}» créée." if ok else "⚠ Échec de convert.")
+                self._log(_("✓ Sequence “{base}” created.").format(base=base) if ok else _("⚠ convert failed."))
             result_file = None
             if self.chk_stack.isChecked():
                 method = self.cmb_stack.currentText()
                 out_img = f"{base}_stacked"
-                self._log(f"→ Empilement ({method}) → {out_img}")
+                self._log(_("→ Stacking ({method}) → {out_img}").format(method=method, out_img=out_img))
                 args = ["stack", base] + method.split() + [f"-out={out_img}"]
                 if siril_safe_cmd(self.siril, *args):
-                    self._log(f"✓ Empilement terminé : {out_img}"); result_file = out_img
+                    self._log(_("✓ Stacking done: {out_img}").format(out_img=out_img)); result_file = out_img
                 else:
-                    self._log("⚠ Échec de la commande stack.")
+                    self._log(_("⚠ The stack command failed."))
             if self.chk_load.isChecked():
                 if result_file is None:
                     result_file = f"{base}_00001"
-                self._log(f"→ Chargement dans Siril : {result_file}")
+                self._log(_("→ Loading in Siril: {result_file}").format(result_file=result_file))
                 if siril_safe_cmd(self.siril, "load", result_file):
-                    self._log("✓ Affichage dans Siril mis à jour.")
+                    self._log(_("✓ Siril display updated."))
                 else:
-                    self._log(f"⚠ Échec de load (chargez {result_file} manuellement).")
+                    self._log(_("⚠ load failed (load {result_file} manually).").format(result_file=result_file))
         finally:
             siril_safe_cmd(self.siril, f'cd "{orig_wd}"')   # guillemets : espaces
 
@@ -1813,7 +1804,7 @@ class AlignWindow(QMainWindow):
                 if wait:
                     w.wait(5000)
         if not wait:
-            self._log("⏹ Arrêté.")
+            self._log(_("⏹ Stopped."))
 
     # =========================================================================
     #  ☾  ÉCLIPSE — liste des poses
@@ -1823,24 +1814,23 @@ class AlignWindow(QMainWindow):
         info = get_siril_sequence(self.siril)
         if info and info.get("single_file"):
             if announce:
-                self._log(f"⚠ {info['seqname']} : séquence mono-fichier (FITSEQ/SER). "
-                          "Exportez en FITS individuels, ou utilisez « Ajouter ».")
+                self._log(_("⚠ {seqname}: single-file sequence (FITSEQ/SER). Export to individual FITS, or use "
+                            "“Add”.").format(seqname=info['seqname']))
             return False
         if not info or not info["files"]:
             if announce:
-                self._log("Aucune séquence Siril courante — utilisez « Ajouter ».")
+                self._log(_("No current Siril sequence — use “Add”."))
             return False
         self._items.clear(); self._cur = -1; self._ref_idx = -1
         self._add_paths(info["files"])
-        self._log(f"Séquence Siril «{info['seqname']}» chargée "
-                  f"({len(info['files'])} poses). Lancez « Détecter la Lune ».")
+        self._log(_("Siril sequence “{seqname}” loaded ({v1} exposures). Run “Detect the Moon”.").format(seqname=info['seqname'], v1=len(info['files'])))
         return True
 
     def _add_paths(self, paths):
         added = 0
         for p in paths:
             try:
-                data, _ = load_fits(p)
+                data, __ = load_fits(p)
                 self._items.append({"path": p, "cx": data.shape[-1] / 2.0,
                                     "cy": data.shape[-2] / 2.0, "r": 0.0, "conf": 0.0,
                                     "det": False, "shape": data.shape})
@@ -1851,17 +1841,17 @@ class AlignWindow(QMainWindow):
         # et si tous les fichiers échouent, l'affichage (et le guide) resterait périmé.
         self._refresh_table()
         if added:
-            self._log(f"+ {added} pose(s). Lancez « Détecter la Lune ».")
+            self._log(_("+ {added} exposure(s). Run “Detect the Moon”.").format(added=added))
 
     def _add_files(self):
-        files, _ = QFileDialog.getOpenFileNames(self, "Ajouter des poses", self._last_dir,
-            "FITS (*.fit *.fits *.fts *.FIT *.FITS *.FTS)")
+        files, __ = QFileDialog.getOpenFileNames(self, _("Add exposures"), self._last_dir,
+            _("FITS (*.fit *.fits *.fts *.FIT *.FITS *.FTS)"))
         if files:
             self._last_dir = str(Path(files[0]).parent)
             self._add_paths(files)
 
     def _add_folder(self):
-        d = QFileDialog.getExistingDirectory(self, "Dossier", self._last_dir)
+        d = QFileDialog.getExistingDirectory(self, _("Folder"), self._last_dir)
         if not d:
             return
         self._last_dir = d
@@ -1870,11 +1860,11 @@ class AlignWindow(QMainWindow):
         if files:
             self._add_paths(files)
         else:
-            self._log("Aucun FITS dans ce dossier.")
+            self._log(_("No FITS in this folder."))
 
     def _add_sequence(self):
-        f, _ = QFileDialog.getOpenFileName(self, "Séquence Siril", self._last_dir,
-                                           "Séquence Siril (*.seq)")
+        f, __ = QFileDialog.getOpenFileName(self, _("Siril sequence"), self._last_dir,
+                                           _("Siril sequence (*.seq)"))
         if not f:
             return
         self._last_dir = str(Path(f).parent)
@@ -1886,18 +1876,18 @@ class AlignWindow(QMainWindow):
                     if m:
                         seqname = m.group(1); break
         except Exception as e:
-            self._log(f"✗ Lecture .seq : {e}"); return
+            self._log(_("✗ Reading .seq: {e}").format(e=e)); return
         if not seqname:
-            self._log("Nom de séquence introuvable dans le .seq."); return
+            self._log(_("Sequence name not found in the .seq.")); return
         folder = Path(f).parent
         files = sorted(str(p) for p in folder.iterdir()
                        if p.is_file() and p.suffix.lower() in FITS_EXT
                        and p.stem.startswith(seqname))
         if files:
             self._add_paths(files)
-            self._log(f"Séquence «{seqname}» : {len(files)} image(s) chargée(s).")
+            self._log(_("Sequence “{seqname}”: {v1} image(s) loaded.").format(seqname=seqname, v1=len(files)))
         else:
-            self._log(f"Aucun FITS «{seqname}*» (séquence mono-fichier FITSEQ/SER ?).")
+            self._log(_("No FITS “{seqname}*” (single-file FITSEQ/SER sequence?).").format(seqname=seqname))
 
     def _remove_sel(self):
         rows = sorted({i.row() for i in self.table.selectedIndexes()}, reverse=True)
@@ -1979,7 +1969,7 @@ class AlignWindow(QMainWindow):
             return
         self.prog.setValue(0)
         self._set_moon_busy(True)
-        self._log("Détection du limbe (RANSAC)…")
+        self._log(_("Limb detection (RANSAC)…"))
         self._detect = DetectWorker([it["path"] for it in self._items])
         self._detect.result.connect(self._on_detect_one)
         self._detect.done.connect(self._on_detect_done)
@@ -2005,8 +1995,8 @@ class AlignWindow(QMainWindow):
                                 key=lambda k: self._items[k]["conf"], default=-1)
             self._update_ref_label()
         n_ok = sum(1 for it in self._items if it["conf"] > 0)
-        self._log(f"✓ Détection : {n_ok}/{len(self._items)} poses. "
-                  "Vérifiez les faibles confiances (orange/rouge) au clic.")
+        self._log(_("✓ Detection: {n_ok}/{v1} exposures. Check the low confidences (orange/red) by "
+                    "clicking.").format(n_ok=n_ok, v1=len(self._items)))
         if self._items and self._cur < 0:
             self._select_row(0)
 
@@ -2023,16 +2013,16 @@ class AlignWindow(QMainWindow):
         dit à l'appelant si TOUTES les poses ont été alignées."""
         self._chain = {"pause": bool(pause), "aborted": False}
         self._chain_ok = False; self._chain_sent = False
-        self.setWindowTitle(self.windowTitle() + "  —  ⛓ enchaînement")
+        self.setWindowTitle(self.windowTitle() + _("  —  ⛓ chain"))
         self._items.clear(); self._cur = -1; self._ref_idx = -1
         self._add_paths(files)
         self.ed_out.setText(str(out_dir))
         self.chk_seq.setChecked(True)
         if len(self._items) < 2:
-            self._log("⛓ Moins de deux poses lisibles : rien à aligner.")
+            self._log(_("⛓ Fewer than two readable exposures: nothing to align."))
             self._chain_finish()
             return
-        self._log(f"⛓ Enchaînement : {len(self._items)} poses — détection, puis alignement.")
+        self._log(_("⛓ Chain: {v0} exposures — detection, then alignment.").format(v0=len(self._items)))
         self._detect_all()
 
     def _chain_after_detect(self):
@@ -2050,17 +2040,16 @@ class AlignWindow(QMainWindow):
         if self._moon_busy():
             QTimer.singleShot(30, self._chain_decide); return
         if self._chain.get("aborted") or any(not it["det"] for it in self._items):
-            self._log("⏹ Détection interrompue — enchaînement arrêté.")
+            self._log(_("⏹ Detection interrupted — chain stopped."))
             self._chain_finish(); return
         doubtful = [Path(it["path"]).name for it in self._items if it["conf"] < 0.07]
         if self._chain["pause"] or doubtful:
-            why = ("vérification demandée" if self._chain["pause"] else
-                   f"{len(doubtful)} pose(s) à confiance faible ou sans limbe trouvé")
-            self._log(f"⏸ Pause : {why}. Vérifiez les cercles bleus, corrigez au besoin, "
-                      "puis cliquez « Aligner sur la Lune ». (Fermer la fenêtre arrête "
-                      "l'enchaînement.)")
+            why = (_("check requested") if self._chain["pause"] else
+                   _("{v0} exposure(s) with low confidence or no limb found").format(v0=len(doubtful)))
+            self._log(_("⏸ Pause: {why}. Check the blue circles, fix them if needed, then click “Align on "
+                        "the Moon”. (Closing the window stops the chain.)").format(why=why))
             return
-        self._log("⛓ Détection fiable sur toutes les poses : alignement lancé.")
+        self._log(_("⛓ Reliable detection on all exposures: alignment started."))
         self._do_align()
 
     def _chain_finish(self):
@@ -2076,7 +2065,7 @@ class AlignWindow(QMainWindow):
             self.spn_r.blockSignals(True); self.spn_r.setValue(int(round(self._radius)))
             self.spn_r.blockSignals(False)
             self._draw_overlay()
-            self._log(f"Rayon lunaire verrouillé à {self._radius:.0f} px (médiane).")
+            self._log(_("Lunar radius locked to {radius:.0f} px (median).").format(radius=self._radius))
 
     # =========================================================================
     #  ☾  ÉCLIPSE — aperçu & édition manuelle
@@ -2091,7 +2080,7 @@ class AlignWindow(QMainWindow):
             return
         self._cur = idx
         try:
-            data, _ = load_fits(self._items[idx]["path"])
+            data, __ = load_fits(self._items[idx]["path"])
         except Exception as e:
             self._log(f"✗ {e}"); return
         lum = to_lum(data)
@@ -2153,7 +2142,7 @@ class AlignWindow(QMainWindow):
     # =========================================================================
     def _apply_center_all(self):
         if self._cur < 0:
-            self._log("Affichez d'abord une pose et réglez son centre.")
+            self._log(_("Display an exposure first and set its centre."))
             return
         cx = self._items[self._cur]["cx"]; cy = self._items[self._cur]["cy"]
         for it in self._items:
@@ -2161,7 +2150,7 @@ class AlignWindow(QMainWindow):
         self._refresh_table()
         self.table.selectRow(self._cur)
         self._draw_overlay()
-        self._log(f"Centre ({cx:.0f}, {cy:.0f}) appliqué à toutes les poses.")
+        self._log(_("Centre ({cx:.0f}, {cy:.0f}) applied to all exposures.").format(cx=cx, cy=cy))
 
     def _set_ref_current(self):
         if self._cur >= 0:
@@ -2170,13 +2159,13 @@ class AlignWindow(QMainWindow):
 
     def _update_ref_label(self):
         if 0 <= self._ref_idx < len(self._items):
-            self.lbl_ref.setText(f"Référence : {Path(self._items[self._ref_idx]['path']).name}")
+            self.lbl_ref.setText(_("Reference: {name}").format(name=Path(self._items[self._ref_idx]['path']).name))
 
     def _do_align(self):
         if self._moon_busy():
             return
         if len(self._items) < 2:
-            self._log("Ajoutez au moins deux poses."); return
+            self._log(_("Add at least two exposures.")); return
         if self._ref_idx < 0:
             self._ref_idx = max(range(len(self._items)),
                                 key=lambda k: self._items[k]["conf"], default=0)
@@ -2185,8 +2174,7 @@ class AlignWindow(QMainWindow):
         out = self.ed_out.text().strip() or str(Path(self._items[0]["path"]).parent)
         self._out_dir = out
         self._set_moon_busy(True); self.prog.setValue(0)
-        self._log(f"━━ Alignement sur la Lune → {out}  "
-                  f"(réf : {Path(ref['path']).name})")
+        self._log(_("━━ Alignment on the Moon → {out}  (ref: {name})").format(out=out, name=Path(ref['path']).name))
         self._moon_align = MoonAlignWorker(
             [{"path": it["path"], "cx": it["cx"], "cy": it["cy"]} for it in self._items],
             ref["cx"], ref["cy"], out,
@@ -2201,15 +2189,14 @@ class AlignWindow(QMainWindow):
     def _on_moon_done(self, n_ok, n, out_dir):
         w = self._moon_align
         scales = sorted(getattr(w, "scales", ()))
-        self._log(f"✓ {n_ok}/{n} poses alignées → {out_dir}")
+        self._log(_("✓ {n_ok}/{n} exposures aligned → {out_dir}").format(n_ok=n_ok, n=n, out_dir=out_dir))
         if scales:
-            self._log("   Échelle : valeurs ÷ " + " et ÷ ".join(f"{v:.0f}" for v in scales)
-                      + " (constante du format de fichier — identique pour toutes "
-                        "les vitesses).")
+            self._log(_("   Scale: values ÷ ") + _(" and ÷ ").join(f"{v:.0f}" for v in scales)
+                      + _(" (file-format constant — identical for all shutter speeds)."))
         if len(scales) > 1:
-            self._log("⚠ Formats mélangés (entiers et flottants) : chaque pose a été "
-                      "ramenée à SA pleine échelle. Vérifiez que c'est voulu.")
-        siril_safe_log(self.siril, f"EclipseHDR-2-Align — {n_ok}/{n} poses alignées sur la Lune.")
+            self._log(_("⚠ Mixed formats (integers and floats): each exposure was brought back to ITS full "
+                        "scale. Check that this is intended."))
+        siril_safe_log(self.siril, _("EclipseHDR-2-Align — {n_ok}/{n} exposures aligned on the Moon.").format(n_ok=n_ok, n=n))
         if self.chk_seq.isChecked() and n_ok > 0:
             self._write_seq(out_dir, n_ok, list(getattr(w, "ok_indexes", [])))
         # Réussi = TOUTES les poses alignées. Un arrêt en cours de route laisse
@@ -2229,17 +2216,16 @@ class AlignWindow(QMainWindow):
         else:
             ref0 = max(0, min(self._ref_idx, n_ok - 1))
         try:
-            lines = ["#Siril sequence file. Généré par EclipseHDR-2-Align.",
+            lines = [_("#Siril sequence file. Generated by EclipseHDR-2-Align."),
                      f"S 'aligned_' 1 {n_ok} {n_ok} 5 {ref0} 1", f"L {layers}"]
             lines += [f"I {i} 1" for i in range(1, n_ok + 1)]
             (Path(out_dir) / "aligned_.seq").write_text("\n".join(lines) + "\n")
-            self._log("✓ Séquence «aligned_.seq» créée. "
-                      "Dans Siril : Ouvrir une séquence → aligned_.seq")
+            self._log(_("✓ Sequence “aligned_.seq” created. In Siril: Open a sequence → aligned_.seq"))
         except Exception as e:
-            self._log(f"⚠ aligned_.seq : {e}")
+            self._log(_("⚠ aligned_.seq: {e}").format(e=e))
 
     def _browse_out(self):
-        d = QFileDialog.getExistingDirectory(self, "Dossier de sortie", self._last_dir)
+        d = QFileDialog.getExistingDirectory(self, _("Output folder"), self._last_dir)
         if d:
             self._last_dir = d
             self.ed_out.setText(d)
@@ -2260,6 +2246,482 @@ class AlignWindow(QMainWindow):
         super().closeEvent(event)
 
 
+# ═══════════════════════════════════════════════════════════════════════════
+#  Internationalisation / Internationalization
+#
+#  English is the default language. French is built in (_FR below). Any other
+#  language is read from a "<this script's name>.<lang>.json" file placed next
+#  to the script: a {"English text": "translation"} map (see
+#  tools/i18n_template.py to generate a template). The language is the one of
+#  Siril (Preferences → General → Language); the environment variable
+#  ECLIPSEHDR_LANG (e.g. "fr", "de", "pt_BR") overrides it. A missing entry
+#  or file simply leaves the English text.
+# ═══════════════════════════════════════════════════════════════════════════
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+_FR = {
+    "No file in the sequence.":
+        "Aucun fichier dans la séquence.",
+    "Analysing {v0}/{n}  —  {name}":
+        "Analyse {v0}/{n}  —  {name}",
+    "Loading reference: {name}":
+        "Chargement référence : {name}",
+    "Loading error: {e}":
+        "Erreur chargement : {e}",
+    "Cannot create output folder: {e}":
+        "Création dossier sortie impossible : {e}",
+    "Anchor points on the reference…":
+        "Points d'ancrage sur la référence…",
+    "{v0} anchor points kept (box {box}px, step {step}px).":
+        "{v0} points d'ancrage retenus (boîte {box}px, pas {step}px).",
+    "⚠ No anchor point (image too smooth?) → global translation only.":
+        "⚠ Aucun point d'ancrage (image trop lisse ?) → translation globale seule.",
+    "dimensions differ from the reference":
+        "dimensions différentes de la référence",
+    "global shift out of range ({gdx:+.0f},{gdy:+.0f})":
+        "décalage global aberrant ({gdx:+.0f},{gdy:+.0f})",
+    "Folder {folder}: {e}":
+        "Dossier {folder} : {e}",
+    "Detecting {v0}/{n} — Sun {ns}, Moon {nm}":
+        "Détection {v0}/{n} — Soleil {ns}, Lune {nm}",
+    "⚠ Sun detected on no image — Sun time-lapse abandoned.":
+        "⚠ Soleil détecté sur aucune image — time-lapse Soleil abandonné.",
+    "⚠ Moon detected on no image — Moon time-lapse abandoned. (It is only visible where it bites into the solar disc.)":
+        "⚠ Lune détectée sur aucune image — time-lapse Lune abandonné. (Elle n'est visible que là où elle mord le disque solaire.)",
+    "Sun Δ({dx:+.1f},{dy:+.1f})":
+        "Soleil Δ({dx:+.1f},{dy:+.1f})",
+    "Sun not detected":
+        "Soleil non détecté",
+    "Moon Δ({dx:+.1f},{dy:+.1f})":
+        "Lune Δ({dx:+.1f},{dy:+.1f})",
+    "Moon not detected":
+        "Lune non détectée",
+    "Output folder: {e}":
+        "Dossier de sortie : {e}",
+    "Fit image to window":
+        "Ajuster l'image à la fenêtre",
+    "Actual size: one image pixel = one screen pixel":
+        "Taille réelle : un pixel image = un pixel écran",
+    "Zoom in":
+        "Zoom avant",
+    "Zoom out":
+        "Zoom arrière",
+    "EclipseHDR 2 · Align — Eclipse (Moon) & Sun — v{VERSION}":
+        "EclipseHDR 2 · Align — Éclipse (Lune) & Soleil — v{VERSION}",
+    "Target:":
+        "Cible :",
+    "☼ Sun — surface (multi-point)":
+        "☼ Soleil — surface (multi-points)",
+    "☾ Eclipse — Moon (between exposures)":
+        "☾ Éclipse — Lune (inter-poses)",
+    "Preview":
+        "Aperçu",
+    "Ready.":
+        "Prêt.",
+    "Current Siril sequence":
+        "Séquence Siril courante",
+    "⟳  Refresh":
+        "⟳  Rafraîchir",
+    "Reference image":
+        "Image de référence",
+    "Mode:":
+        "Mode :",
+    "Sharpest":
+        "Meilleure netteté",
+    "First":
+        "Première",
+    "Last":
+        "Dernière",
+    "Manual":
+        "Manuel",
+    "Index:":
+        "Index :",
+    "Multi-point alignment":
+        "Alignement multi-points",
+    "Local correction (multi-point)":
+        "Correction locale (multi-points)",
+    "Unticked: global translation only.":
+        "Décoché : translation globale seule.",
+    "Box (px):":
+        "Boîte (px) :",
+    "Size of the measurement patch. Small = fine detail but fragile; large = robust but smooth.":
+        "Taille du patch de mesure. Petit = détail fin mais fragile ; grand = robuste mais lisse.",
+    "Grid step (px):":
+        "Pas de grille (px) :",
+    "Max local shift (px):":
+        "Décalage local max (px) :",
+    "Beyond this, the point is rejected (outlier guard).":
+        "Au-delà, le point est rejeté (anti-aberration).",
+    "Refinement passes:":
+        "Passes de raffinement :",
+    "points: —":
+        "points : —",
+    "Output & Siril integration":
+        "Sortie & intégration Siril",
+    "Prefix:":
+        "Préfixe :",
+    "Convert to a Siril sequence":
+        "Convertir en séquence Siril",
+    "Stack after alignment":
+        "Empiler après alignement",
+    "Method:":
+        "Méthode :",
+    "Load the result in Siril":
+        "Charger le résultat dans Siril",
+    "Surface: click-drag = pan · wheel = zoom. Anchor points (blue) are placed on the structure of the reference.":
+        "Surface : clic-glissé = panoramique · molette = zoom. Les points d'ancrage (bleus) sont posés sur la structure de la référence.",
+    "Prepare the reference":
+        "Préparer la référence",
+    "▶  Start alignment":
+        "▶  Démarrer l'alignement",
+    "⏹  Stop":
+        "⏹  Arrêter",
+    "Exposures (brackets or masters per level)":
+        "Poses (brackets ou masters par niveau)",
+    "File":
+        "Fichier",
+    "⟳ Current Siril sequence":
+        "⟳ Séquence Siril courante",
+    "Loads the images of the sequence currently open in Siril (done automatically when entering this mode).":
+        "Charge les images de la séquence actuellement ouverte dans Siril (fait automatiquement en entrant dans ce mode).",
+    "Add:":
+        "Ajouter :",
+    "Sequence":
+        "Séquence",
+    "Folder":
+        "Dossier",
+    "Remove:":
+        "Retirer :",
+    "Selection":
+        "La sélection",
+    "All":
+        "Tout",
+    "↻ Detect the Moon (all)":
+        "↻ Détecter la Lune (toutes)",
+    "Reference & radius":
+        "Référence & rayon",
+    "Lunar radius (px):":
+        "Rayon lunaire (px) :",
+    "Lock to the median radius":
+        "Verrouiller au rayon médian",
+    "⊕ Apply the displayed centre to all exposures":
+        "⊕ Appliquer le centre affiché à toutes les poses",
+    "The Moon barely moves within a bracket: set a perfect centre on one sharp exposure, then propagate it.":
+        "La Lune bouge à peine dans un bracket : réglez un centre parfait sur une pose nette, puis propagez-le.",
+    "Reference: best confidence (auto)":
+        "Référence : meilleure confiance (auto)",
+    "Set the displayed exposure as the reference":
+        "Définir la pose affichée comme référence",
+    "Folder:":
+        "Dossier :",
+    "empty = exposures folder":
+        "vide = dossier des poses",
+    "Sequence:":
+        "Séquence :",
+    "Create aligned_.seq":
+        "Créer aligned_.seq",
+    "Eclipse: click-drag = move the centre (committed on release) · Shift+wheel = radius · wheel = zoom · middle click = pan. Check the blue circle, especially on the diamond ring.":
+        "Éclipse : clic-glissé = déplacer le centre (validé au relâchement) · Maj+molette = rayon · molette = zoom · clic milieu = déplacer la vue. Vérifiez le cercle bleu, surtout sur le diamant.",
+    "▶  Align on the Moon":
+        "▶  Aligner sur la Lune",
+    "Time-lapses to produce":
+        "Time-lapses à produire",
+    "☼ Centred on the Sun":
+        "☼ Centré sur le Soleil",
+    "The Sun stays fixed: the Moon drifts in front of it. Reliable detection from end to end.":
+        "Le Soleil reste fixe : c'est la Lune qui défile devant lui. Détection fiable de bout en bout.",
+    "☾ Centred on the Moon":
+        "☾ Centré sur la Lune",
+    "The Moon stays fixed: the Sun drifts behind it.\nWARNING: the Moon is visible ONLY where it bites into the solar disc.\nAt the very start and end of partiality, its arc is too short\nto be fitted — those images will be missing from the time-lapse.":
+        "La Lune reste fixe : c'est le Soleil qui défile derrière.\nATTENTION : la Lune n'est visible QUE là où elle mord le disque\nsolaire. En tout début et toute fin de partialité, son arc est trop\ncourt pour être ajusté — ces images seront absentes du time-lapse.",
+    "Sun prefix:":
+        "Préfixe Soleil :",
+    "Moon prefix:":
+        "Préfixe Lune :",
+    "Convert to Siril sequences":
+        "Convertir en séquences Siril",
+    "Creates the sequence in each folder — ready for movie export from Siril.":
+        "Crée la séquence dans chaque dossier — prête pour l'export en film depuis Siril.",
+    "PARTIALITY images, taken with a solar filter (sharp disc on a black sky). Since the Sun and the Moon have almost the same diameter, they are told apart by the polarity of their edge — not by their size.":
+        "Images de PARTIALITÉ, prises au filtre solaire (disque net sur ciel noir). Soleil et Lune ayant presque le même diamètre, ils sont distingués par la polarité de leur bord — pas par leur taille.",
+    "▶  Align and produce the time-lapses":
+        "▶  Aligner et produire les time-lapses",
+    "⚠ {seqname} — single-file sequence (FITSEQ/SER). Export to individual FITS.":
+        "⚠ {seqname} — séquence mono-fichier (FITSEQ/SER). Exportez en FITS individuels.",
+    "No sequence loaded. Open the partiality sequence in Siril, then ⟳ Refresh.":
+        "Aucune séquence chargée. Ouvrez la séquence de partialité dans Siril, puis ⟳ Rafraîchir.",
+    "⚠ No sequence loaded.":
+        "⚠ Aucune séquence chargée.",
+    "Tick at least one time-lapse.":
+        "Cochez au moins un time-lapse.",
+    "⚠ The two prefixes must differ.":
+        "⚠ Les deux préfixes doivent différer.",
+    "━━ Partiality: {v0} image(s), {v1}{v2}":
+        "━━ Partialité : {v0} image(s), {v1}{v2}",
+    "EclipseHDR-2-Align — partiality time-lapses":
+        "EclipseHDR-2-Align — time-lapses de partialité",
+    "⏹ Interrupted ({n_sun} Sun, {n_moon} Moon out of {n}).":
+        "⏹ Interrompu ({n_sun} Soleil, {n_moon} Lune sur {n}).",
+    "✓ Done: {n_sun}/{n} Sun-centred images, {n_moon}/{n2} Moon-centred.":
+        "✓ Terminé : {n_sun}/{n} images centrées Soleil, {n_moon}/{n2} centrées Lune.",
+    "   ({v0} image(s) without a usable Moon — arc too short at the start/end of partiality, this is expected.)":
+        "   ({v0} image(s) sans Lune exploitable — arc trop court en début/fin de partialité, c'est attendu.)",
+    "✓ Sequence “{base}” created.":
+        "✓ Séquence «{base}» créée.",
+    "⚠ convert failed in {name}.":
+        "⚠ convert a échoué dans {name}.",
+    "→ In Siril: open the sequence you want, then export it as a movie.":
+        "→ Dans Siril : ouvrez la séquence voulue, puis exportez en film.",
+    "No reference loaded.":
+        "Aucune référence chargée.",
+    "Sun mode.":
+        "Mode Soleil.",
+    "Select an exposure in the list.":
+        "Sélectionnez une pose dans la liste.",
+    "Eclipse mode.":
+        "Mode Éclipse.",
+    "Partiality — images taken WITH a solar filter.":
+        "Partialité — images prises AU FILTRE solaire.",
+    "Partiality mode.":
+        "Mode Partialité.",
+    "⚠ {seqname} — single-file sequence":
+        "⚠ {seqname} — séquence mono-fichier",
+    "FITSEQ/SER detected ({n_total} frames). This mode aligns individual FITS files.\nExport the sequence to individual FITS, then ⟳.":
+        "FITSEQ/SER détecté ({n_total} frames). Ce mode aligne des FITS individuels.\nExportez la séquence en FITS individuels puis ⟳.",
+    "No sequence loaded":
+        "Aucune séquence chargée",
+    "Load a sequence in Siril, then ⟳ Refresh.":
+        "Chargez une séquence dans Siril puis ⟳ Rafraîchir.",
+    "colour (3 channels)":
+        "couleur (3 canaux)",
+    "Sequence detected: {seqname} ({v1} images)":
+        "Séquence détectée : {seqname} ({v1} images)",
+    "⚠ No sequence is loaded.":
+        "⚠ Pas de séquence chargée.",
+    "Searching for the best reference…":
+        "Recherche de la meilleure référence…",
+    "Loading the reference…":
+        "Chargement de la référence…",
+    "Reference #{idx}  —  {ref_fname}  |  {v2}×{v3} px":
+        "Référence #{idx}  —  {ref_fname}  |  {v2}×{v3} px",
+    "✓ Reference ready: {ref_fname}":
+        "✓ Référence prête : {ref_fname}",
+    "points: {v0}":
+        "points : {v0}",
+    "points: — (global only)":
+        "points : — (global seul)",
+    "━━ {mode_txt} alignment → {out_subdir}":
+        "━━ Alignement {mode_txt} → {out_subdir}",
+    "EclipseHDR-2-Align — {mode_txt} alignment (sequence: {base})":
+        "EclipseHDR-2-Align — alignement {mode_txt} (séquence : {base})",
+    "⏹ Interrupted: {n_ok}/{n} images written — Siril steps (convert/stack/load) not run.":
+        "⏹ Interrompu : {n_ok}/{n} images écrites — étapes Siril (convert/stack/load) non lancées.",
+    "✓ Alignment done: {n_ok}/{n} images.":
+        "✓ Alignement terminé : {n_ok}/{n} images.",
+    "⚠ No file produced — Siril steps not run.":
+        "⚠ Aucun fichier produit — étapes Siril non lancées.",
+    "⚠ Cannot 'cd {subdir_abs}' in Siril. Steps cancelled.":
+        "⚠ Impossible de faire 'cd {subdir_abs}' dans Siril. Étapes annulées.",
+    "→ Converting to a Siril sequence: {base}":
+        "→ Conversion en séquence Siril : {base}",
+    "⚠ convert failed.":
+        "⚠ Échec de convert.",
+    "→ Stacking ({method}) → {out_img}":
+        "→ Empilement ({method}) → {out_img}",
+    "✓ Stacking done: {out_img}":
+        "✓ Empilement terminé : {out_img}",
+    "⚠ The stack command failed.":
+        "⚠ Échec de la commande stack.",
+    "→ Loading in Siril: {result_file}":
+        "→ Chargement dans Siril : {result_file}",
+    "✓ Siril display updated.":
+        "✓ Affichage dans Siril mis à jour.",
+    "⚠ load failed (load {result_file} manually).":
+        "⚠ Échec de load (chargez {result_file} manuellement).",
+    "⏹ Stopped.":
+        "⏹ Arrêté.",
+    "⚠ {seqname}: single-file sequence (FITSEQ/SER). Export to individual FITS, or use “Add”.":
+        "⚠ {seqname} : séquence mono-fichier (FITSEQ/SER). Exportez en FITS individuels, ou utilisez « Ajouter ».",
+    "No current Siril sequence — use “Add”.":
+        "Aucune séquence Siril courante — utilisez « Ajouter ».",
+    "Siril sequence “{seqname}” loaded ({v1} exposures). Run “Detect the Moon”.":
+        "Séquence Siril «{seqname}» chargée ({v1} poses). Lancez « Détecter la Lune ».",
+    "+ {added} exposure(s). Run “Detect the Moon”.":
+        "+ {added} pose(s). Lancez « Détecter la Lune ».",
+    "Add exposures":
+        "Ajouter des poses",
+    "No FITS in this folder.":
+        "Aucun FITS dans ce dossier.",
+    "Siril sequence":
+        "Séquence Siril",
+    "Siril sequence (*.seq)":
+        "Séquence Siril (*.seq)",
+    "✗ Reading .seq: {e}":
+        "✗ Lecture .seq : {e}",
+    "Sequence name not found in the .seq.":
+        "Nom de séquence introuvable dans le .seq.",
+    "Sequence “{seqname}”: {v1} image(s) loaded.":
+        "Séquence «{seqname}» : {v1} image(s) chargée(s).",
+    "No FITS “{seqname}*” (single-file FITSEQ/SER sequence?).":
+        "Aucun FITS «{seqname}*» (séquence mono-fichier FITSEQ/SER ?).",
+    "Limb detection (RANSAC)…":
+        "Détection du limbe (RANSAC)…",
+    "✓ Detection: {n_ok}/{v1} exposures. Check the low confidences (orange/red) by clicking.":
+        "✓ Détection : {n_ok}/{v1} poses. Vérifiez les faibles confiances (orange/rouge) au clic.",
+    "  —  ⛓ chain":
+        "  —  ⛓ enchaînement",
+    "⛓ Fewer than two readable exposures: nothing to align.":
+        "⛓ Moins de deux poses lisibles : rien à aligner.",
+    "⛓ Chain: {v0} exposures — detection, then alignment.":
+        "⛓ Enchaînement : {v0} poses — détection, puis alignement.",
+    "⏹ Detection interrupted — chain stopped.":
+        "⏹ Détection interrompue — enchaînement arrêté.",
+    "check requested":
+        "vérification demandée",
+    "{v0} exposure(s) with low confidence or no limb found":
+        "{v0} pose(s) à confiance faible ou sans limbe trouvé",
+    "⏸ Pause: {why}. Check the blue circles, fix them if needed, then click “Align on the Moon”. (Closing the window stops the chain.)":
+        "⏸ Pause : {why}. Vérifiez les cercles bleus, corrigez au besoin, puis cliquez « Aligner sur la Lune ». (Fermer la fenêtre arrête l'enchaînement.)",
+    "⛓ Reliable detection on all exposures: alignment started.":
+        "⛓ Détection fiable sur toutes les poses : alignement lancé.",
+    "Lunar radius locked to {radius:.0f} px (median).":
+        "Rayon lunaire verrouillé à {radius:.0f} px (médiane).",
+    "Display an exposure first and set its centre.":
+        "Affichez d'abord une pose et réglez son centre.",
+    "Centre ({cx:.0f}, {cy:.0f}) applied to all exposures.":
+        "Centre ({cx:.0f}, {cy:.0f}) appliqué à toutes les poses.",
+    "Reference: {name}":
+        "Référence : {name}",
+    "Add at least two exposures.":
+        "Ajoutez au moins deux poses.",
+    "━━ Alignment on the Moon → {out}  (ref: {name})":
+        "━━ Alignement sur la Lune → {out}  (réf : {name})",
+    "✓ {n_ok}/{n} exposures aligned → {out_dir}":
+        "✓ {n_ok}/{n} poses alignées → {out_dir}",
+    "   Scale: values ÷ ":
+        "   Échelle : valeurs ÷ ",
+    " (file-format constant — identical for all shutter speeds).":
+        " (constante du format de fichier — identique pour toutes les vitesses).",
+    "⚠ Mixed formats (integers and floats): each exposure was brought back to ITS full scale. Check that this is intended.":
+        "⚠ Formats mélangés (entiers et flottants) : chaque pose a été ramenée à SA pleine échelle. Vérifiez que c'est voulu.",
+    "EclipseHDR-2-Align — {n_ok}/{n} exposures aligned on the Moon.":
+        "EclipseHDR-2-Align — {n_ok}/{n} poses alignées sur la Lune.",
+    "#Siril sequence file. Generated by EclipseHDR-2-Align.":
+        "#Siril sequence file. Généré par EclipseHDR-2-Align.",
+    "✓ Sequence “aligned_.seq” created. In Siril: Open a sequence → aligned_.seq":
+        "✓ Séquence «aligned_.seq» créée. Dans Siril : Ouvrir une séquence → aligned_.seq",
+    "⚠ aligned_.seq: {e}":
+        "⚠ aligned_.seq : {e}",
+    "Output folder":
+        "Dossier de sortie",
+    "Sun ":
+        "Soleil ",
+    "Moon":
+        "Lune",
+    " and ÷ ":
+        " et ÷ ",
+}
+
+_CATALOG = {}
+_LANG = "en"
+
+
+def _(text):
+    """Translate a UI text (English source text → current language)."""
+    return _CATALOG.get(text, text)
+
+
+def _placeholders(text):
+    import string
+    try:
+        return sorted({f[1] for f in string.Formatter().parse(text) if f[1] is not None})
+    except ValueError:
+        return None
+
+
+def _system_language():
+    """Language of the operating system (used when Siril is set to 'system')."""
+    import locale
+    try:
+        code = (locale.getlocale()[0] or "")
+    except Exception:
+        code = ""
+    if not code:
+        code = os.environ.get("LC_ALL") or os.environ.get("LANG") or ""
+    if not code and sys.platform == "darwin":
+        try:
+            code = subprocess.run(["defaults", "read", "-g", "AppleLocale"],
+                                  capture_output=True, text=True, timeout=3).stdout.strip()
+        except Exception:
+            code = ""
+    if not code and sys.platform.startswith("win"):
+        try:
+            import ctypes
+            code = locale.windows_locale.get(
+                ctypes.windll.kernel32.GetUserDefaultUILanguage(), "")
+        except Exception:
+            code = ""
+    return code
+
+
+def _detect_language(siril=None):
+    """Language code: ECLIPSEHDR_LANG > Siril (core.lang) > system. Lower case, 'fr' or 'pt_br'."""
+    lang = os.environ.get("ECLIPSEHDR_LANG", "").strip()
+    if not lang and siril is not None:
+        try:
+            lang = str(siril.get_siril_config("core", "lang") or "").strip()
+        except Exception:
+            lang = ""
+        if not lang:                     # secours : lire le fichier de configuration de Siril
+            try:
+                import configparser
+                cfgdir = Path(siril.get_siril_configdir())
+                inis = sorted(cfgdir.glob("config*.ini"), key=lambda p: p.stat().st_mtime, reverse=True)
+                if inis:
+                    cp = configparser.ConfigParser(interpolation=None)
+                    cp.read(inis[0], encoding="utf-8")
+                    lang = cp.get("core", "lang", fallback="").strip()
+            except Exception:
+                lang = ""
+    if not lang:
+        lang = _system_language()
+    return lang.replace("-", "_").split(".")[0].split("@")[0].lower()
+
+
+def set_language(siril=None, lang=None):
+    """Select the UI language. Returns the code actually used ('en' if none)."""
+    global _CATALOG, _LANG
+    _CATALOG, _LANG = {}, "en"
+    code = (lang or _detect_language(siril) or "en").replace("-", "_").lower()
+    candidates = [code] + ([code.split("_")[0]] if "_" in code else [])
+    here = Path(__file__).resolve()
+    files = {}
+    for f in here.parent.glob(here.stem + ".*.json"):
+        files[f.name[len(here.stem) + 1:-5].replace("-", "_").lower()] = f
+    for cand in candidates:
+        if cand in ("en", ""):
+            return _LANG
+        cat = dict(_FR) if cand == "fr" else {}
+        if cand in files:
+            try:
+                data = json.loads(files[cand].read_text(encoding="utf-8"))
+                for k, v in data.items():
+                    if isinstance(v, str) and v and _placeholders(k) == _placeholders(v):
+                        cat[k] = v
+                    elif isinstance(v, str) and v:
+                        print(f"[i18n] {files[cand].name}: placeholders differ, entry ignored: {k[:50]!r}")
+            except Exception as e:
+                print(f"[i18n] {files[cand].name}: {e}")
+        if cat:
+            _CATALOG, _LANG = cat, cand
+            return _LANG
+    return _LANG
+
+
 def main():
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
@@ -2267,7 +2729,8 @@ def main():
     try:
         siril.connect()
     except Exception as e:
-        print(f"Avertissement : connexion Siril impossible ({e}).")
+        print(f"Warning: cannot connect to Siril ({e}).")
+    set_language(siril)
     win = AlignWindow(siril)
     win.show()
     app.exec()

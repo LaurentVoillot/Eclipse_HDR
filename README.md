@@ -2,7 +2,7 @@
 
 Outils Python pour [Siril](https://siril.org/) dédiés au **traitement HDR d'éclipse solaire** — et réutilisables pour le lunaire, le planétaire et le ciel profond.
 
-*Python tools for Siril focused on solar-eclipse HDR processing — also usable for lunar, planetary and deep-sky imaging. The UI is in French; bilingual guides are included.*
+*Python tools for Siril focused on solar-eclipse HDR processing — also usable for lunar, planetary and deep-sky imaging. The UI is English by default and switches to French (or any language with a translation file) following Siril; bilingual guides are included.*
 
 Les scripts s'exécutent depuis **Siril → Scripts**, ouvrent une interface PyQt6 (thème sombre) et installent leurs dépendances au premier lancement via `sirilpy.ensure_installed`.
 
@@ -52,6 +52,30 @@ particules, relief 3D, planche-contact, animation) sont dans le dépôt
 > `EclipseHDR-2-Align.py` fait aussi l'alignement **multi-points de la surface solaire**
 > (mode ☼), hors éclipse. Le `SirilJ_SolarAlign.py` du dépôt SirilJ est l'aligneur solaire
 > d'origine, par StackReg ou ECC — une transformation globale, sans mode Lune.
+
+---
+
+## Langues de l'interface
+
+Les scripts sont **bilingues**. L'interface suit la langue de Siril (*Préférences → Général → Langue*) :
+
+- **anglais** par défaut ;
+- **français** si Siril est en français (traduction intégrée aux scripts) ;
+- **toute autre langue** : déposez à côté du script un fichier `<nom du script>.<langue>.json`
+  (par exemple `EclipseHDR-4-Corona.de.json`) — table `{"texte anglais": "traduction"}`.
+  Un texte non traduit reste en anglais ; une traduction dont les marqueurs `{…}` diffèrent de
+  l'original est ignorée (avec un avertissement dans la console).
+
+Pour forcer une langue : variable d'environnement `ECLIPSEHDR_LANG` (`en`, `fr`, `de`, `pt_BR`…).
+Pour écrire une traduction :
+
+```bash
+python3 tools/i18n_template.py scripts/EclipseHDR-4-Corona.py > EclipseHDR-4-Corona.de.json
+python3 tools/i18n_template.py scripts/EclipseHDR-4-Corona.py --check EclipseHDR-4-Corona.de.json
+```
+
+Le premier produit un modèle (valeurs vides à remplir, `--lang fr` le préremplit avec le français),
+le second vérifie le fichier. Les traductions sont les bienvenues en *pull request*.
 
 ---
 
