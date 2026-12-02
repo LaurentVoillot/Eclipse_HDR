@@ -2645,24 +2645,29 @@ def _placeholders(text):
 
 def _system_language():
     """Language of the operating system (used when Siril is set to 'system')."""
-    import locale
-    try:
-        code = (locale.getlocale()[0] or "")
-    except Exception:
-        code = ""
-    if not code:
-        code = os.environ.get("LC_ALL") or os.environ.get("LANG") or ""
-    if not code and sys.platform == "darwin":
+    for var in ("LC_ALL", "LC_MESSAGES", "LANG"):
+        code = os.environ.get(var, "")
+        if code and code not in ("C", "POSIX") and not code.startswith(("C.", "POSIX.")):
+            return code
+    code = ""
+    if sys.platform == "darwin":        # GUI apps have no LANG: ask the system
         try:
             code = subprocess.run(["defaults", "read", "-g", "AppleLocale"],
                                   capture_output=True, text=True, timeout=3).stdout.strip()
         except Exception:
             code = ""
-    if not code and sys.platform.startswith("win"):
+    elif sys.platform.startswith("win"):
         try:
             import ctypes
+            import locale
             code = locale.windows_locale.get(
                 ctypes.windll.kernel32.GetUserDefaultUILanguage(), "")
+        except Exception:
+            code = ""
+    if not code:
+        import locale
+        try:
+            code = locale.getlocale()[0] or ""
         except Exception:
             code = ""
     return code
@@ -2675,6 +2680,8 @@ def _detect_language(siril=None):
         try:
             lang = str(siril.get_siril_config("core", "lang") or "").strip()
         except Exception:
+            lang = ""
+        if "not set" in lang.lower():    # Siril renvoie un texte « not set » si la langue est vide
             lang = ""
         if not lang:                     # secours : lire le fichier de configuration de Siril
             try:

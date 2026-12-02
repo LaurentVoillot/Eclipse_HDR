@@ -2,6 +2,8 @@
 
 **Chaîne Siril + scripts Python**, de la conversion des RAW jusqu'à l'étirement final.
 
+> **Interface multilingue.** Les scripts suivent la langue de Siril : **anglais** par défaut, **français** si Siril est en français, et toute autre langue pour laquelle un fichier de traduction `<script>.<langue>.json` est déposé à côté du script (voir le [README](../README.md#langues-de-linterface)). Les libellés cités dans ce guide sont les libellés français.
+
 ---
 
 ## ⚠ Sécurité — vue & matériel (à lire en premier)

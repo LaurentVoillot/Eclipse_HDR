@@ -4,7 +4,7 @@ Outils Python pour [Siril](https://siril.org/) dédiés au **traitement HDR d'é
 
 *Python tools for Siril focused on solar-eclipse HDR processing — also usable for lunar, planetary and deep-sky imaging. The UI is English by default and switches to French (or any language with a translation file) following Siril; bilingual guides are included.*
 
-Les scripts s'exécutent depuis **Siril → Scripts**, ouvrent une interface PyQt6 (thème sombre) et installent leurs dépendances au premier lancement via `sirilpy.ensure_installed`.
+Les scripts s'exécutent depuis **Siril → Scripts**, ouvrent une interface PyQt6 (thème sombre, **multilingue** : anglais / français / [autres langues par fichier](#langues-de-linterface)) et installent leurs dépendances au premier lancement via `sirilpy.ensure_installed`.
 
 ---
 
@@ -66,6 +66,7 @@ Les scripts sont **bilingues**. L'interface suit la langue de Siril (*Préféren
   Un texte non traduit reste en anglais ; une traduction dont les marqueurs `{…}` diffèrent de
   l'original est ignorée (avec un avertissement dans la console).
 
+Si Siril est réglé sur « langue du système », c'est la langue du système qui est utilisée.
 Pour forcer une langue : variable d'environnement `ECLIPSEHDR_LANG` (`en`, `fr`, `de`, `pt_BR`…).
 Pour écrire une traduction :
 

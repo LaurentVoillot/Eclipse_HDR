@@ -11,6 +11,8 @@ d'éclipse sur la Lune.
 
 Dans les deux modes, l'outil charge par défaut **la séquence ouverte dans Siril**.
 
+> **Interface multilingue** : anglais par défaut, français si Siril est en français, autres langues par fichier de traduction (voir le [README](../README.md#langues-de-linterface)). Les libellés cités ci-dessous sont les libellés français.
+
 ---
 
 ## Pourquoi deux modes
